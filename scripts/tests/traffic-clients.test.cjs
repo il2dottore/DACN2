@@ -19,3 +19,14 @@ test('restricted tunnel preserves source IP and bytes; external destinations are
     const [failure]=await once(denied,'data');assert.match(failure.toString(),/403/);denied.destroy();
   } finally {await proxy.close();await new Promise(resolve=>target.close(resolve));}
 });
+test('a refused tunnel reset by the browser does not crash the running capture',async()=>{
+  const proxy=await sourceProxy('127.0.0.13',1),port=Number(new URL(proxy.url).port);
+  try {
+    for(let i=0;i<5;i++) {
+      const socket=net.connect(port,'127.0.0.1');await once(socket,'connect');socket.on('error',()=>{});
+      socket.write('CONNECT example.com:443 HTTP/1.1\r\nHost: external\r\n\r\n');
+      await once(socket,'data');socket.resetAndDestroy();
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+  } finally {await proxy.close();}
+});

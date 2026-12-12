@@ -2,9 +2,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const {FEATURES,VERSION,replay} = require('./feature-window.cjs');
+const {FEATURES,CLIENT_FEATURES,ALL_FEATURES,VERSION,replay} = require('./feature-window.cjs');
 const {diagnose} = require('./dataset-diagnostics.cjs');
-const {GENERATOR_VERSION} = require('./traffic-plan.cjs');
+const {GENERATOR_VERSION,HARD_VERSION,BLIND_BEHAVIORS,allowedBehaviors} = require('./traffic-plan.cjs');
+const TRAINABLE=[GENERATOR_VERSION,HARD_VERSION];
 const CLASSES = ['Normal','Flash_Crowd','Pure_L7_DDoS','Mixed_Traffic'];
 const hash = data => createHash('sha256').update(data).digest('hex');
 const readJSON = file => JSON.parse(fs.readFileSync(file,'utf8'));
@@ -18,9 +19,10 @@ function labelFor(records, requested) {
   if (!records.length || !CLASSES.includes(requested) || records.some(r=>!r.request_id || r.status == null || !['legitimate','attack'].includes(r.ground_truth))) return null;
   const human = records.filter(r=>r.ground_truth==='legitimate');
   const bots = records.filter(r=>r.ground_truth==='attack');
-  if (records.some(r => r.behavior_version === GENERATOR_VERSION)) {
-    if (records.some(r => r.behavior_version !== GENERATOR_VERSION ||
-      (r.ground_truth === 'legitimate' ? r.behavior !== 'registration_journey' : !['poll','cache_bust','crawl'].includes(r.behavior)))) return null;
+  const version = records.map(r => r.behavior_version).find(v => TRAINABLE.includes(v));
+  if (version) {
+    if (records.some(r => r.behavior_version !== version ||
+      !allowedBehaviors(version, r.ground_truth).includes(r.behavior))) return null;
     if (requested === 'Mixed_Traffic' && (Math.min(human.length, bots.length) < 2 ||
       human.length / records.length < .1 || bots.length / records.length < .1)) return null;
   }
@@ -89,11 +91,11 @@ function quality(rows, sessions, split) {
   const groups=new Set(sessions.map(s=>s.group));
   const workloadChecks=[];
   for (const group of groups) {
-    const controlled=sessions.filter(s=>s.group===group && s.manifest.generator_version===GENERATOR_VERSION);
+    const controlled=sessions.filter(s=>s.group===group && TRAINABLE.includes(s.manifest.generator_version));
     if(new Set(controlled.map(s=>s.manifest.experiment_seed+'|'+s.manifest.environment_sha256)).size>1)
       issues.push(`${group}: scenario environment/seed differs; recollect paired conditions`);
     const pair=['Normal','Flash_Crowd'].map(label=>sessions.find(s=>s.group===group &&
-      s.manifest.generator_version===GENERATOR_VERSION && s.manifest.window_label===label));
+      TRAINABLE.includes(s.manifest.generator_version) && s.manifest.window_label===label));
     if(pair.some(s=>!s)) continue;
     const rates=pair.map(s=>s.events.filter(e=>e.event==='gateway_request' && e.method!=='OPTIONS').length /
       ((Date.parse(s.manifest.ended_at)-Date.parse(s.manifest.started_at))/1000));
@@ -133,7 +135,7 @@ async function prepareTraining(input, output) {
     try {
       const manifest=readJSON(path.join(directory,'manifest.json'));
       if(manifest.schema_version!==VERSION) throw Error('v1/unknown schema: recollect with v2; no silent conversion');
-      if(manifest.generator_version !== GENERATOR_VERSION) throw Error('Recollect with '+GENERATOR_VERSION+'; prior generator semantics are excluded from new training');
+      if(!TRAINABLE.includes(manifest.generator_version)) throw Error('Recollect with '+TRAINABLE.join(' or ')+'; prior generator semantics are excluded from new training');
       if(!Number.isSafeInteger(manifest.experiment_seed)||manifest.experiment_seed<1||
         !/^[a-f0-9]{64}$/.test(manifest.environment_sha256??'')) throw Error('Missing paired experiment environment provenance');
       if(manifest.state!=='closed'||manifest.data_quality!=='joined'||manifest.label_source!=='generator_ground_truth') throw Error('Need closed, joined, generator-labelled capture');
@@ -147,7 +149,8 @@ async function prepareTraining(input, output) {
       const truth=fs.readFileSync(path.join(directory,'request-labels.jsonl'));
       if(hash(raw)!==manifest.events_sha256||hash(truth)!==manifest.ground_truth_sha256) throw Error('Source/ground-truth hash mismatch');
       const events=lines(path.join(directory,'events.jsonl')), labels=lines(path.join(directory,'request-labels.jsonl'));
-      if(labels.some(row => row.behavior_version !== GENERATOR_VERSION)) throw Error('Missing current per-request behavior evidence');
+      if(labels.some(row => row.behavior_version !== manifest.generator_version)) throw Error('Missing current per-request behavior evidence');
+      if(labels.some(row => BLIND_BEHAVIORS.includes(row.behavior))) throw Error('Blind attack family is evaluation-only');
       if(labelFor(labels,manifest.window_label)!==manifest.window_label) throw Error('Label disagrees with request ground truth');
       const requests=events.filter(e=>e.event==='gateway_request');
       const ids=new Set(requests.map(e=>e.request_id));
@@ -166,7 +169,7 @@ async function prepareTraining(input, output) {
   }
   const split=assignGroups(sessions);
   let reference, rows=[];
-  const rejectedWindows={},missingFeatures=Object.fromEntries(FEATURES.map(k=>[k,0]));
+  const rejectedWindows={},missingFeatures=Object.fromEntries(ALL_FEATURES.map(k=>[k,0]));
   let considered=0;
   try { reference=fitMarkov(sessions,split); } catch(error) { rejected.push({session:'markov',reason:error.message}); }
   if(reference) {
@@ -185,9 +188,10 @@ async function prepareTraining(input, output) {
         const truth=new Map(session.labels.map(r=>[r.request_id,r]));
         const labels=session.events.filter(r=>r.event==='gateway_request'&&Date.parse(r.started_at)>=Date.parse(row.window_start)&&Date.parse(r.started_at)<Date.parse(row.window_end)).map(r=>truth.get(r.request_id)).filter(Boolean);
         row.window_label=labelFor(labels,session.manifest.window_label);
-        if(validWindow(row)) rows.push(row);
+        row.generator_version=session.manifest.generator_version;
+        if(validWindow(row)&&CLIENT_FEATURES.every(k=>Number.isFinite(row[k]))) rows.push(row);
         else {
-          const missing=FEATURES.filter(k=>!Number.isFinite(row[k]));
+          const missing=ALL_FEATURES.filter(k=>!Number.isFinite(row[k]));
           const reason=row.window_status!=='complete'?row.window_status:!row.window_label?'unlabelled':missing.length?'missing_features':'coverage_or_range';
           rejectedWindows[reason]=(rejectedWindows[reason]||0)+1;
           for(const key of missing)missingFeatures[key]++;
@@ -207,17 +211,17 @@ async function prepareTraining(input, output) {
   report.warnings=[...(rejected.length?['Rejected source sessions are excluded; inspect rejected_sources and retain their audit files.']:[]),...diagnostics.warnings];
   fs.writeFileSync(path.join(output,'quality-report.json'),JSON.stringify(report,null,2));
   fs.writeFileSync(path.join(output,'schema.json'),JSON.stringify({schema_version:VERSION,
-    feature_order:FEATURES,label_map:Object.fromEntries(CLASSES.map((name,id)=>[id,name])),units:report.units,
+    feature_order:ALL_FEATURES,label_map:Object.fromEntries(CLASSES.map((name,id)=>[id,name])),units:report.units,
     split_group:'source_gateway_session_id',markov_fit:'Normal training groups only; refit separately inside each future CV fold'},null,2));
-  if(report.ready) writeTrainingPartitions(output,rows,split);
+  if(report.ready) writeTrainingPartitions(output,rows,split,undefined,ALL_FEATURES);
   return report;
 }
-function writeTrainingPartitions(output,rows,split,partitions=['train','validation','test']) {
+function writeTrainingPartitions(output,rows,split,partitions=['train','validation','test'],features=FEATURES) {
   for(const partition of partitions) {
     const selected=rows.filter(r=>split.get(r.split_group_id)===partition);
-    fs.writeFileSync(path.join(output,`${partition}-X.csv`),FEATURES.join(',')+'\n'+selected.map(r=>FEATURES.map(k=>r[k]).join(',')).join('\n')+'\n');
+    fs.writeFileSync(path.join(output,`${partition}-X.csv`),features.join(',')+'\n'+selected.map(r=>features.map(k=>r[k]).join(',')).join('\n')+'\n');
     fs.writeFileSync(path.join(output,`${partition}-y.csv`),'target\n'+selected.map(r=>CLASSES.indexOf(r.window_label)).join('\n')+'\n');
-    fs.writeFileSync(path.join(output,`${partition}-groups.jsonl`),selected.map(r=>JSON.stringify({session_id:r.session_id,split_group_id:r.split_group_id,window_start:r.window_start,device_group:r.device_group,network_group:r.network_group})).join('\n')+'\n');
+    fs.writeFileSync(path.join(output,`${partition}-groups.jsonl`),selected.map(r=>JSON.stringify({session_id:r.session_id,split_group_id:r.split_group_id,window_start:r.window_start,device_group:r.device_group,network_group:r.network_group,generator_version:r.generator_version})).join('\n')+'\n');
   }
 }
 module.exports={CLASSES,labelFor,assignGroups,fitMarkov,validWindow,quality,prepareTraining,writeTrainingPartitions};

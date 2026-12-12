@@ -1,0 +1,29 @@
+{
+  "version": "markov-laplace-v1",
+  "kind": "train_reference",
+  "train_session_ids": [
+    "train-base"
+  ],
+  "train_group_ids": [
+    "gateway-train"
+  ],
+  "smoothing": 1,
+  "transitions": {
+    "/courses": {
+      "/courses": 0.4972375690607735,
+      "/courses/:id": 0.5,
+      "__unknown__": 0.0027624309392265192
+    },
+    "/courses/:id": {
+      "/courses": 0.4986225895316804,
+      "/courses/:id": 0.4986225895316804,
+      "__unknown__": 0.0027548209366391185
+    },
+    "__unknown__": {
+      "/courses": 0.3333333333333333,
+      "/courses/:id": 0.3333333333333333,
+      "__unknown__": 0.3333333333333333
+    }
+  },
+  "unseen_probability": 0.3333333333333333
+}

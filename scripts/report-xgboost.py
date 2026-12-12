@@ -43,7 +43,7 @@ def report(model_directory):
             raise ValueError("Original training input has changed: " + name)
     data = training.validate(source)
     features = metadata["feature_order"]
-    if tuple(features) != training.audit.FEATURES:
+    if tuple(features) not in training.audit.FEATURE_SETS:
         raise ValueError("Model feature order does not match training schema")
     booster = xgb.Booster(params={"nthread": 2})
     booster.load_model(folder / "model.ubj")
@@ -57,10 +57,12 @@ def report(model_directory):
     curves = {}
     with threadpool_limits(limits=2):
         for partition in ("train", "validation"):
-            x, y, _ = data[partition]
+            x, y, groups = data[partition]
             matrix = xgb.DMatrix(np.asarray(x), nthread=2)
-            curves[partition] = [float(log_loss(y, booster.predict(matrix, iteration_range=(0, end)),
-                                                labels=range(4))) for end in range(1, rounds + 1)]
+            # Older metadata has no weighting; replay each model with its own objective.
+            weights = training.balance(y, groups) if "sample_weight" in metadata else None
+            curves[partition] = [float(log_loss(y, booster.predict(matrix, iteration_range=(0, end)), labels=range(4),
+                                                sample_weight=weights)) for end in range(1, rounds + 1)]
         x, y, _ = data["test"]
         prediction = booster.predict(xgb.DMatrix(np.asarray(x), nthread=2)).argmax(axis=1)
     matrix = confusion_matrix(y, prediction, labels=range(4))
@@ -74,7 +76,8 @@ def report(model_directory):
                            out=np.zeros_like(matrix, dtype=float), where=matrix.sum(axis=1, keepdims=True) != 0)
     gain = booster.get_score(importance_type="gain")
     gains = np.asarray([gain.get(name, gain.get("f" + str(i), 0.)) for i, name in enumerate(features)])
-    order = np.argsort(-gains, kind="stable")
+    # Thirty labels overlap in this panel; show the twelve strongest.
+    order = np.argsort(-gains, kind="stable")[:12]
 
     with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 12,
                          "axes.titlesize": 15, "axes.titleweight": "bold",
@@ -134,9 +137,9 @@ def report(model_directory):
         ax.grid(alpha=.2)
 
         ax = axes[1, 1]
-        bars = ax.barh(np.asarray(features)[order], gains[order], color="#2563eb")
+        bars = ax.barh([features[i].replace("client_", "client ").replace("unique_query_per_", "uniq query/") for i in order], gains[order], color="#2563eb")
         ax.invert_yaxis()
-        ax.set_title("Training feature importance · average split gain", pad=15)
+        ax.set_title(f"Training feature importance · top {len(order)} of {len(features)}", pad=15)
         ax.set_xlabel("Average gain; association, not causal evidence")
         ax.bar_label(bars, fmt="%.2f", padding=4, size=10)
         ax.set_xlim(0, max(float(gains.max()) * 1.17, 1))

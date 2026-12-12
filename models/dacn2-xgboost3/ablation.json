@@ -1,0 +1,427 @@
+{
+  "full_12": {
+    "test": {
+      "rows": 100,
+      "accuracy": 0.83,
+      "macro_f1": 0.8596516690856313,
+      "legitimate_window_fpr": 0.0,
+      "confusion_matrix": [
+        [
+          30,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          22,
+          2
+        ],
+        [
+          9,
+          0,
+          0,
+          21
+        ]
+      ],
+      "per_class": {
+        "Normal": {
+          "precision": 0.6666666666666666,
+          "recall": 1.0,
+          "f1-score": 0.8,
+          "support": 30.0,
+          "correct": 30,
+          "total": 30,
+          "class_accuracy": 1.0
+        },
+        "Flash_Crowd": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0,
+          "correct": 10,
+          "total": 10,
+          "class_accuracy": 1.0
+        },
+        "Pure_L7_DDoS": {
+          "precision": 1.0,
+          "recall": 0.7333333333333333,
+          "f1-score": 0.8461538461538461,
+          "support": 30.0,
+          "correct": 22,
+          "total": 30,
+          "class_accuracy": 0.7333333333333333
+        },
+        "Mixed_Traffic": {
+          "precision": 0.9130434782608695,
+          "recall": 0.7,
+          "f1-score": 0.7924528301886793,
+          "support": 30.0,
+          "correct": 21,
+          "total": 30,
+          "class_accuracy": 0.7
+        },
+        "accuracy": 0.83,
+        "macro avg": {
+          "precision": 0.894927536231884,
+          "recall": 0.8583333333333334,
+          "f1-score": 0.8596516690856313,
+          "support": 100.0
+        },
+        "weighted avg": {
+          "precision": 0.8739130434782609,
+          "recall": 0.83,
+          "f1-score": 0.8315820029027577,
+          "support": 100.0
+        }
+      },
+      "groups": {
+        "gateway-test": {
+          "rows": 100,
+          "accuracy": 0.83,
+          "macro_f1": 0.8596516690856313,
+          "legitimate_window_fpr": 0.0,
+          "confusion_matrix": [
+            [
+              30,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              10,
+              0,
+              0
+            ],
+            [
+              6,
+              0,
+              22,
+              2
+            ],
+            [
+              9,
+              0,
+              0,
+              21
+            ]
+          ],
+          "per_class": {
+            "Normal": {
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "f1-score": 0.8,
+              "support": 30.0,
+              "correct": 30,
+              "total": 30,
+              "class_accuracy": 1.0
+            },
+            "Flash_Crowd": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1-score": 1.0,
+              "support": 10.0,
+              "correct": 10,
+              "total": 10,
+              "class_accuracy": 1.0
+            },
+            "Pure_L7_DDoS": {
+              "precision": 1.0,
+              "recall": 0.7333333333333333,
+              "f1-score": 0.8461538461538461,
+              "support": 30.0,
+              "correct": 22,
+              "total": 30,
+              "class_accuracy": 0.7333333333333333
+            },
+            "Mixed_Traffic": {
+              "precision": 0.9130434782608695,
+              "recall": 0.7,
+              "f1-score": 0.7924528301886793,
+              "support": 30.0,
+              "correct": 21,
+              "total": 30,
+              "class_accuracy": 0.7
+            },
+            "accuracy": 0.83,
+            "macro avg": {
+              "precision": 0.894927536231884,
+              "recall": 0.8583333333333334,
+              "f1-score": 0.8596516690856313,
+              "support": 100.0
+            },
+            "weighted avg": {
+              "precision": 0.8739130434782609,
+              "recall": 0.83,
+              "f1-score": 0.8315820029027577,
+              "support": 100.0
+            }
+          }
+        }
+      }
+    }
+  },
+  "l7": {
+    "test": {
+      "rows": 100,
+      "accuracy": 0.83,
+      "macro_f1": 0.8604279845006523,
+      "legitimate_window_fpr": 0.0,
+      "confusion_matrix": [
+        [
+          30,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          23,
+          1
+        ],
+        [
+          10,
+          0,
+          0,
+          20
+        ]
+      ],
+      "per_class": {
+        "Normal": {
+          "precision": 0.6521739130434783,
+          "recall": 1.0,
+          "f1-score": 0.7894736842105263,
+          "support": 30.0,
+          "correct": 30,
+          "total": 30,
+          "class_accuracy": 1.0
+        },
+        "Flash_Crowd": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0,
+          "correct": 10,
+          "total": 10,
+          "class_accuracy": 1.0
+        },
+        "Pure_L7_DDoS": {
+          "precision": 1.0,
+          "recall": 0.7666666666666667,
+          "f1-score": 0.8679245283018868,
+          "support": 30.0,
+          "correct": 23,
+          "total": 30,
+          "class_accuracy": 0.7666666666666667
+        },
+        "Mixed_Traffic": {
+          "precision": 0.9523809523809523,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.7843137254901961,
+          "support": 30.0,
+          "correct": 20,
+          "total": 30,
+          "class_accuracy": 0.6666666666666666
+        },
+        "accuracy": 0.83,
+        "macro avg": {
+          "precision": 0.9011387163561078,
+          "recall": 0.8583333333333333,
+          "f1-score": 0.8604279845006523,
+          "support": 100.0
+        },
+        "weighted avg": {
+          "precision": 0.8813664596273292,
+          "recall": 0.83,
+          "f1-score": 0.8325135814007828,
+          "support": 100.0
+        }
+      }
+    }
+  },
+  "l7_tls": {
+    "test": {
+      "rows": 100,
+      "accuracy": 0.84,
+      "macro_f1": 0.867944867944868,
+      "legitimate_window_fpr": 0.0,
+      "confusion_matrix": [
+        [
+          30,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          22,
+          2
+        ],
+        [
+          8,
+          0,
+          0,
+          22
+        ]
+      ],
+      "per_class": {
+        "Normal": {
+          "precision": 0.6818181818181818,
+          "recall": 1.0,
+          "f1-score": 0.8108108108108109,
+          "support": 30.0,
+          "correct": 30,
+          "total": 30,
+          "class_accuracy": 1.0
+        },
+        "Flash_Crowd": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0,
+          "correct": 10,
+          "total": 10,
+          "class_accuracy": 1.0
+        },
+        "Pure_L7_DDoS": {
+          "precision": 1.0,
+          "recall": 0.7333333333333333,
+          "f1-score": 0.8461538461538461,
+          "support": 30.0,
+          "correct": 22,
+          "total": 30,
+          "class_accuracy": 0.7333333333333333
+        },
+        "Mixed_Traffic": {
+          "precision": 0.9166666666666666,
+          "recall": 0.7333333333333333,
+          "f1-score": 0.8148148148148148,
+          "support": 30.0,
+          "correct": 22,
+          "total": 30,
+          "class_accuracy": 0.7333333333333333
+        },
+        "accuracy": 0.84,
+        "macro avg": {
+          "precision": 0.899621212121212,
+          "recall": 0.8666666666666667,
+          "f1-score": 0.867944867944868,
+          "support": 100.0
+        },
+        "weighted avg": {
+          "precision": 0.8795454545454545,
+          "recall": 0.84,
+          "f1-score": 0.8415338415338415,
+          "support": 100.0
+        }
+      }
+    }
+  },
+  "shortcut_tree": {
+    "test": {
+      "rows": 100,
+      "accuracy": 0.6,
+      "macro_f1": 0.597597743629644,
+      "legitimate_window_fpr": 0.025,
+      "confusion_matrix": [
+        [
+          29,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          9,
+          0,
+          21,
+          0
+        ],
+        [
+          29,
+          0,
+          1,
+          0
+        ]
+      ],
+      "per_class": {
+        "Normal": {
+          "precision": 0.43283582089552236,
+          "recall": 0.9666666666666667,
+          "f1-score": 0.5979381443298969,
+          "support": 30.0,
+          "correct": 29,
+          "total": 30,
+          "class_accuracy": 0.9666666666666667
+        },
+        "Flash_Crowd": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 10.0,
+          "correct": 10,
+          "total": 10,
+          "class_accuracy": 1.0
+        },
+        "Pure_L7_DDoS": {
+          "precision": 0.9130434782608695,
+          "recall": 0.7,
+          "f1-score": 0.7924528301886793,
+          "support": 30.0,
+          "correct": 21,
+          "total": 30,
+          "class_accuracy": 0.7
+        },
+        "Mixed_Traffic": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 30.0,
+          "correct": 0,
+          "total": 30,
+          "class_accuracy": 0.0
+        },
+        "accuracy": 0.6,
+        "macro avg": {
+          "precision": 0.5864698247890979,
+          "recall": 0.6666666666666667,
+          "f1-score": 0.597597743629644,
+          "support": 100.0
+        },
+        "weighted avg": {
+          "precision": 0.5037637897469176,
+          "recall": 0.6,
+          "f1-score": 0.5171172923555729,
+          "support": 100.0
+        }
+      }
+    }
+  }
+}

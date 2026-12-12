@@ -78,5 +78,13 @@ class TrainXGBoostTests(unittest.TestCase):
                 training.train(source, first)
 
 
+    def test_weights_balance_classes_inside_each_generator_version(self):
+        groups = [{"generator_version": "v5"}] * 6 + [{"generator_version": "v6"}] * 2
+        weights = training.balance([0, 0, 0, 0, 1, 1, 0, 1], groups)
+        self.assertAlmostEqual(weights.sum(), 8)
+        for part in (weights[:4], weights[4:6], weights[6:7], weights[7:]):
+            self.assertAlmostEqual(part.sum(), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

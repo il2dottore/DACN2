@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {scenarios,parseOptions,validateSession,seededRandom,clientPlans,nextAction,nextDelay,scenarioOrder,GENERATOR_VERSION} = require('../lib/traffic-plan.cjs');
+const {scenarios,parseOptions,validateSession,seededRandom,clientPlans,nextAction,nextDelay,scenarioOrder,GENERATOR_VERSION,HARD_VERSION,PROFILES} = require('../lib/traffic-plan.cjs');
 const {exportDataset} = require('../generate-traffic.cjs');
 
 test('scenario plans cap time/load and reject arbitrary target/duplicate options',()=>{
@@ -137,4 +137,39 @@ test('export labels only attributed requests; missing IDs invalidate label and s
     assert.equal(bad.window_label,null);
     assert.equal(bad.data_quality,'incomplete');
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('hard profile keeps bots on legitimate routes and lets people leave the journey',()=>{
+  const transitions=(behavior)=>{
+    const seen=new Set();
+    for(let seed=1;seed<=200;seed++) for(const scenario of ['Flash_Crowd','Pure_L7_DDoS']) {
+      const client=clientPlans(parseOptions([scenario,'--profile=hard','--seed='+seed]))[0];
+      if(client.behavior!==behavior) continue;
+      const rng=seededRandom(seed);let previous;
+      for(let i=0;i<60;i++) {
+        const {route,registration}=nextAction(client,['1','2','3'],rng);
+        assert.ok(nextDelay(client,rng)>0);
+        assert.equal(registration,route.endsWith('/registrations'));
+        const name=route.split('?')[0].replace(/[123]/,':id');
+        if(previous) seen.add(previous+'>'+name);
+        previous=name;
+      }
+    }
+    assert.ok(seen.size,behavior+' never sampled');
+    return seen;
+  };
+  const human=transitions('registration_journey');
+  for(const bot of PROFILES.hard.bot) for(const step of transitions(bot)) assert.ok(human.has(step),bot+' '+step);
+  assert.ok(transitions('refresh_waiter').has('/courses>/courses'));
+  assert.ok([...transitions('browse_compare')].some(step=>!human.has(step)));
+});
+
+test('blind attack family is evaluation-only and standard plans stay v5',()=>{
+  assert.throws(()=>parseOptions(['Pure_L7_DDoS','--profile=blind']));
+  assert.throws(()=>parseOptions(['Normal','--profile=other']));
+  const blind=clientPlans(parseOptions(['Pure_L7_DDoS','--profile=blind','--holdout','--seed=3']));
+  assert.ok(blind.every(client=>client.behavior==='browse_bot'));
+  assert.ok(!PROFILES.hard.bot.includes('browse_bot'));
+  assert.notEqual(HARD_VERSION,GENERATOR_VERSION);
+  assert.ok(clientPlans(parseOptions(['Flash_Crowd','--seed=3'])).every(client=>client.behavior==='registration_journey'));
 });

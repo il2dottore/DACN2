@@ -1,5 +1,38 @@
 # Current milestone
 
+2026-12-12 latest: user decided to keep models/dacn2-v6-client and stop model experiments and testing.
+Per-client stack code and sparse/blind2/blind3 profiles were removed from the repo (archived in
+.local-backups/client-first). Entries below are historical.
+
+2026-12-12: per-client scoring, 15 fresh holdout sessions (7600xx). Primary "client rule" failed
+preset limits (standard FPR 4/48). Secondary "stack" met all four: 90.4% vs 82.4% acc, Mixed recall
+163/180 vs 117/180, FPR 1/360. Confirmation (7700xx, 8 sessions): 98.7% vs 95.3% acc, Mixed 92/96 vs
+80/96, FPR 0/190, but the paired CI lower bound was 0, not >0, so the preset rule was missed. Demo stays
+models/dacn2-v6-client; the user decides on adopting stack (code in .local-backups/client-first/integration). Open: unseen human-like bots. See docs/PROGRESS.md.
+
+2026-12-12: retraining with 30 one-bot Mixed sessions was REJECTED by preset criteria (hard FPR
+6.9%, hard accuracy -4.2 points); models/dacn2-v6-client stays. Over 34 lab sessions v6-client is 91.6%
+acc, Mixed alarm recall 304/408, FPR 8/814. Open: one journey_bot among people still looks like
+Flash_Crowd; next candidate is scoring each client before the window. See docs/PROGRESS.md.
+
+2026-12-12: demo model is models/dacn2-v6-client (12 + 18 client features, v5+hard
+corpus). 19 lab sessions: 90.9% acc; hard 91.1% acc/91.1% recall/0.5% FPR;
+unseen browse_bot recall 65%. Open: Mixed recall (59/228 windows called Flash_Crowd), more human Normal, new blind family before any
+further model selection. See docs/PROGRESS.md. Entries below are historical.
+
+Scope decision (user, 2026-12-12): original course-registration site only, v6-client stays the demo
+model. The multi-site experiment did not meet its preset limit; its model and code were deleted.
+
+2026-12-12: models/dacn2-xgboost3 integrated with test-model.cjs but NOT accepted.
+Trained on the synthetic v6 fixture; fresh captures give 25.9% accuracy over 143
+windows and 0/72 attack windows detected. Next: collect a real ready:true corpus,
+retrain, then evaluate on new seeds. See docs/PROGRESS.md.
+Update same day: use models/dacn2-v5-caf5858c (historical real corpus): 143/143 on the
+same captures, but only for the familiar generator. Open: harder/unseen attack families
+and more human Normal captures before any effectiveness claim.
+Baseline recorded: unseen poll/cache_bust/crawl recall >=99.9%, but l_markov alone gives
+99.95%, so the benchmark is too easy. Next: journey-following bots and off-journey humans.
+
 M2–M3 dataset v6: offline capture importer and Colab holdout/ablation/TreeSHAP
 implemented and fixture-tested. Next evidence is capture from actual participants
 and a device/network cohort reserved for blind evaluation. Record coverage and

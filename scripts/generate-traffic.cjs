@@ -5,7 +5,7 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
-const { parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, GENERATOR_VERSION } = require('./lib/traffic-plan.cjs');
+const { parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, PROFILES } = require('./lib/traffic-plan.cjs');
 const { replay, VERSION } = require('./lib/feature-window.cjs');
 const {labelFor}=require('./lib/training-data.cjs');
 const {sourceProxy,nodeClient}=require('./lib/traffic-clients.cjs');
@@ -51,7 +51,7 @@ async function exportDataset(source, destination, records, startedAt, endedAt, s
   const requests = events.filter(event => event.event === 'gateway_request' && selected.has(event.request_id));
   const missingResponses = records.filter(row => !row.request_id).length;
   const unjoined = selected.size - new Set(requests.map(event => event.request_id)).size;
-  const behaviorCaptured = context.generator_version !== GENERATOR_VERSION || records.every(row => row.behavior_version === GENERATOR_VERSION);
+  const behaviorCaptured = !Object.values(PROFILES).some(p => p.version === context.generator_version) || records.every(row => row.behavior_version === context.generator_version);
   const trustworthy = records.length > 0 && missingResponses === 0 && unjoined === 0 && behaviorCaptured && context.state==='completed' && labelFor(records,scenario)!==null && requests.every(r=>r.schema_version===2);
   const connections = new Set(requests.map(event => event.connection_id));
   const metadata = events.filter(event => ['gateway_tls', 'gateway_h2', 'gateway_h2_stream'].includes(event.event) && connections.has(event.connection_id));
@@ -71,6 +71,7 @@ async function exportDataset(source, destination, records, startedAt, endedAt, s
     schema_version: VERSION,
     generator_version: context.generator_version ?? 'traffic-behavior.v2',
     experiment_seed: context.seed ?? null,
+    workload_profile: context.profile ?? null,
     environment_sha256: context.environment ? createHash('sha256').update(JSON.stringify(context.environment)).digest('hex') : null,
     session_id: sessionId,
     source_gateway_session_id: path.basename(path.dirname(source)),
@@ -96,6 +97,7 @@ async function exportDataset(source, destination, records, startedAt, endedAt, s
 async function main() {
   if (process.argv[2] === 'stop') return requestStop();
   const options = parseOptions(process.argv.slice(2));
+  const version = PROFILES[options.profile].version;
   const liveLock = readJSON(path.join(root, '.local-backups/ui-live/session.lock'));
   const liveDirectory = path.join(root, '.local-backups/ui-live', liveLock.sessionId);
   if (!/^\d+$/.test(liveLock.sessionId)) throw Error('Invalid Live lock');
@@ -117,7 +119,7 @@ async function main() {
   let startedAt, endedAt, skipped = 0;
   const dispatchCounts = {offered: 0, started: 0, all_clients_busy: 0, no_client_ready: 0};
   const manifest = {
-    id, options, generator_version: GENERATOR_VERSION, source_gateway_session_id: liveLock.sessionId,
+    id, options, generator_version: version, source_gateway_session_id: liveLock.sessionId,
     split_group_id: liveLock.sessionId,
     purpose: 'bounded_scenario_pilot', engine: options.engine,
     limitations: ['source aliases are real loopback endpoints, not distributed Internet users',
@@ -220,7 +222,7 @@ async function main() {
           error_detail: String(error.message).replace(/[a-f0-9]{64}/gi,'[redacted]').slice(0,500) };
       }
       const record = { generator_session_id: id, client_id: client.id,engine:client.engine,
-        behavior_version: GENERATOR_VERSION, behavior: client.behavior,
+        behavior_version: version, behavior: client.behavior,
         ground_truth: client.role === 'human' ? 'legitimate' : 'attack',
         started_at: started, completed_at: new Date().toISOString(),
         method: registration ? 'POST' : 'GET',
@@ -277,8 +279,8 @@ async function main() {
       await delay(300);
       try {
         dataset = await exportDataset(path.join(liveDirectory, 'dataset'), path.join(out, 'dataset'),
-          records, startedAt, endedAt, options.scenario, id,{state,profiles,generator_version:GENERATOR_VERSION,
-            seed:options.seed,environment});
+          records, startedAt, endedAt, options.scenario, id,{state,profiles,generator_version:version,
+            profile:options.profile,seed:options.seed,environment});
         if (dataset.data_quality !== 'joined') {
           state = 'failed';
           failure = records.find(row=>row.error_detail)?.error_detail ||

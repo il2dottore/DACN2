@@ -4,6 +4,7 @@ Usage: python scripts/train-xgboost.py TRAINING_DIRECTORY NEW_MODEL_DIRECTORY
 """
 
 import argparse
+from collections import Counter
 import csv
 import hashlib
 import importlib.util
@@ -31,10 +32,12 @@ def validate(source):
         raise ValueError("Dataset must pass prepare-training.cjs with ready:true and no issues")
     schema = json.loads((source / "schema.json").read_text(encoding="utf-8-sig"))
     if (schema.get("schema_version") != "traffic-window.v2" or
-            tuple(schema.get("feature_order", [])) != audit.FEATURES or
+            tuple(schema.get("feature_order", [])) not in audit.FEATURE_SETS or
             schema.get("label_map") != {str(i): label for i, label in enumerate(LABELS)}):
         raise ValueError("Unexpected feature schema or label mapping")
     data, reference = audit.load(source)
+    if any(len(x[0]) != len(schema["feature_order"]) for x, _, _ in data.values()):
+        raise ValueError("Schema feature order disagrees with the partition columns")
     for part, (_, y, _) in data.items():
         if set(y) != {0, 1, 2, 3}:
             raise ValueError(part + " must contain all four classes")
@@ -50,6 +53,13 @@ def validate(source):
             not set(reference["train_session_ids"]) <= train_sessions):
         raise ValueError("Markov reference must originate only from training groups/sessions")
     return data
+
+
+def balance(y, groups):
+    """Equal weight per class within each generator version; larger corpora must not dominate."""
+    keys = [(row.get("generator_version"), int(label)) for row, label in zip(groups, y)]
+    counts = Counter(keys)
+    return np.asarray([len(keys) / (len(counts) * counts[key]) for key in keys])
 
 
 def metrics(truth, predicted):
@@ -81,7 +91,9 @@ def train(source, output):
     )
     arrays = {part: (np.asarray(x), np.asarray(y)) for part, (x, y, _) in data.items()}
     with threadpool_limits(limits=2):
-        model.fit(*arrays["train"], eval_set=[arrays["validation"]], verbose=False)
+        model.fit(*arrays["train"], sample_weight=balance(arrays["train"][1], data["train"][2]),
+                  eval_set=[arrays["validation"]],
+                  sample_weight_eval_set=[balance(arrays["validation"][1], data["validation"][2])], verbose=False)
         validation_probs = model.predict_proba(arrays["validation"][0])
         threshold = audit.alarm_threshold(data["validation"][1], validation_probs[:, 2:].sum(axis=1).tolist())
         report = {"scope": "Offline controlled-lab baseline; not deployment acceptance or client attribution",
@@ -112,9 +124,11 @@ def train(source, output):
         shutil.copyfile(source / name, output / name)
     inputs = ["quality-report.json", "schema.json", "markov-reference.json", "dataset-diagnostics.json"]
     inputs += [part + suffix for part in audit.PARTITIONS for suffix in ("-X.csv", "-y.csv", "-groups.jsonl")]
-    metadata = {"dataset": str(source), "feature_order": audit.FEATURES, "label_order": LABELS,
+    order = json.loads((source / "schema.json").read_text(encoding="utf-8-sig"))["feature_order"]
+    metadata = {"dataset": str(source), "feature_order": order, "label_order": LABELS,
                 "versions": {"xgboost": xgb.__version__, "numpy": np.__version__, "scikit-learn": sklearn.__version__},
                 "parameters": model.get_xgb_params(), "seed": 42, "cpu_threads": 2,
+                "sample_weight": "equal per class within each generator version",
                 "preprocessing": "none; preserve feature order and units; reuse saved train-only Markov reference",
                 "input_sha256": {name: hashlib.sha256((source / name).read_bytes()).hexdigest() for name in inputs}}
     report["elapsed_seconds"] = round(time.monotonic() - started, 3)

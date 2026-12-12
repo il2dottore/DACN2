@@ -2,7 +2,37 @@
 
 ## Train XGBoost từ bộ CSV đã được duyệt
 
+### Đo trên họ tấn công chưa thấy
+
+```bash
+node scripts/family-folds.cjs THU_MUC_TRAFFIC THU_MUC_TRAINING THU_MUC_FOLD_MOI
+~/.dacn2-ml/bin/python scripts/benchmark-families.py THU_MUC_FOLD_MOI BAO_CAO_MOI.json
+```
+
+So `unseen` với `same_size_control` để tách tác động của họ lạ khỏi việc thiếu dữ liệu.
+
 ### Kiểm thử model đã lưu bằng traffic local mới
+
+Linux, với stack team đang chạy (dừng dashboard Compose vì lab cần cổng 5173):
+
+```bash
+docker compose --env-file .env.team -f compose.team.yaml stop dashboard
+node scripts/test-model.cjs --model=models/dacn2-v6-client --seconds=60 --seed=730003 --profile=hard --python=$HOME/.dacn2-ml/bin/python
+docker compose --env-file .env.team -f compose.team.yaml start dashboard
+```
+
+Model demo là `models/dacn2-v6-client`. `--profile` nhận `standard` (bot dễ), `hard` (bot đi
+đúng hành trình người dùng) hoặc `blind` (họ bot không có trong train). Mỗi lần dùng seed mới.
+So hai model trên cùng capture đã lưu:
+
+```bash
+node scripts/rescore-holdouts.cjs models/dacn2-v6-client .local-backups/model-holdouts/traffic THU_MUC_MOI ~/.dacn2-ml/bin/python
+```
+
+Model cũ: `models/dacn2-v5-caf5858c` (train trên 2.638 cửa sổ capture thật, 143/143 trên
+capture mới cùng bộ sinh v5). `models/dacn2-xgboost3` train trên fixture giả lập và chỉ
+đạt 25,9% trên cùng capture, chỉ dùng để kiểm tra đường chạy. Cả hai chưa được chứng
+minh trên kiểu tấn công khác bộ sinh. Xem `docs/PROGRESS.md`.
 
 Mở Docker Desktop, đợi Engine running. Trong terminal tại repo:
 

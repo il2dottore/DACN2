@@ -622,3 +622,8 @@ and inspect malformed_lines and the retained recording state before accepting th
 result. Retain source logs for audit. Test recovery in an isolated worker with
 `node scripts/tests/collector-crash.cjs`; this does not access the database.
 Do not kill the Live runner to exercise that file-only test.
+
+## Linux: quyền cert cho Gateway container
+
+Gateway chạy với uid 65534. Nếu log báo `open cert.pem: permission denied`, giữ thư mục
+`gateway/.team-tls` ở 0700 và chạy `chmod 644 gateway/.team-tls/*.pem`, rồi `up -d gateway`.

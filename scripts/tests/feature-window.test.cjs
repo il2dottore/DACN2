@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {FEATURES,summarize: summarizeCurrent,replay,createCollector} = require('../lib/feature-window.cjs');
+const {FEATURES,CLIENT_FEATURES,clientBehavior,summarize: summarizeCurrent,replay,createCollector} = require('../lib/feature-window.cjs');
 // Historical v1 formulas remain reproducible; v2 contracts have separate tests.
 const summarize = (a,b,c,d,e,f) => summarizeCurrent(a,b,c,d,e,f,{version:1});
 const start = Date.parse('2026-11-06T00:00:00Z');
@@ -107,4 +107,22 @@ test('replay handles duplicates, exact boundaries, partial windows and damaged l
     const second = await replay(dir,new Date(start+6000).toISOString());
     assert.equal(second.csv_sha256,first.csv_sha256);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('client behaviour keeps the least and most automated client of a window',()=>{
+  const at=seconds=>new Date(1e12+seconds*1000).toISOString();
+  const row=(client_ip,seconds,route,query_hash='none')=>({request_id:client_ip+seconds,client_ip,route,query_hash,started_at:at(seconds)});
+  const result=clientBehavior([
+    row('127.0.0.2',0,'/a'),row('127.0.0.2',.1,'/b'),row('127.0.0.2',2.1,'/c'),
+    row('127.0.0.3',0,'/a','x'),row('127.0.0.3',1,'/a','y'),row('127.0.0.3',2,'/a','z'),row('127.0.0.3',3,'/a','z'),
+    row('127.0.0.4',1,'/a'),
+  ],1e9,1e9+5);
+  assert.deepEqual(Object.keys(result),CLIENT_FEATURES);
+  const near=(key,value)=>assert.ok(Math.abs(result[key]-value)<1e-6,key+' '+result[key]);
+  near('client_min_rate',.6);near('client_max_rate',.8);
+  near('client_min_rest',2);near('client_max_rest',2.9);
+  near('client_min_gap_median',1);near('client_max_gap_median',1.05);
+  near('client_min_gap_cv',0);near('client_max_repeat_route',1);near('client_min_repeat_route',0);
+  near('client_max_unique_query_per_request',.75);near('client_min_unique_query_per_query',0);
+  assert.ok(Object.values(clientBehavior([row('127.0.0.2',0,'/a')],1e9,1e9+5)).every(value=>value===null));
 });

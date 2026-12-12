@@ -20,6 +20,12 @@ PARTITIONS = ("train", "validation", "test")
 FEATURES = ("r_no_grease", "rho_ja4", "m_cross", "s_mux", "h_ip", "h_uri",
             "h_query", "r_static", "r_ip", "iat", "l_markov", "t_up")
 
+CLIENT_FEATURES = tuple(f"client_{side}_{name}" for side in ("min", "max") for name in (
+    "rate", "rest", "gap_median", "gap_cv", "pause_fraction", "unique_query_per_request",
+    "unique_query_per_query", "repeat_route", "top_route"))
+# Earlier frozen models use the first contract; new training adds client behaviour.
+FEATURE_SETS = (FEATURES, FEATURES + CLIENT_FEATURES)
+
 
 def alarm_threshold(labels, probabilities, max_fpr=.01):
     """Freeze an alarm operating point using validation observations only."""
@@ -62,8 +68,8 @@ def load(source):
         data = {}
         for partition in PARTITIONS:
             records = list(csv.reader(io.StringIO(read(partition + "-X.csv"))))
-            if not records or tuple(records[0]) != FEATURES:
-                raise ValueError(partition + " X must contain exactly the 12 feature columns")
+            if not records or tuple(records[0]) not in FEATURE_SETS:
+                raise ValueError(partition + " X must contain exactly the 12 feature columns, optionally followed by the client columns")
             x = [tuple(map(float, record)) for record in records[1:]]
             targets = list(csv.reader(io.StringIO(read(partition + "-y.csv"))))
             if not targets or targets[0] != ["target"]:
@@ -72,7 +78,7 @@ def load(source):
             groups = [json.loads(line) for line in read(partition + "-groups.jsonl").splitlines() if line]
             if not x or len(x) != len(y) or len(x) != len(groups):
                 raise ValueError(partition + " X/y/groups must have equal nonzero row counts")
-            if any(len(row) != 12 or not all(map(isfinite, row)) for row in x):
+            if any(len(row) != len(records[0]) or not all(map(isfinite, row)) for row in x):
                 raise ValueError(partition + " contains missing/nonfinite features")
             if any(label not in range(4) for label in y):
                 raise ValueError(partition + " has an unknown target")

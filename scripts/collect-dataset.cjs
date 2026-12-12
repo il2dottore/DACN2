@@ -22,8 +22,9 @@ function archiveExitedGenerator(lockFile, expectedPid) {
 function parse(args) {
   const options={};
   for(const arg of args) {
+    if(/^--profile=(standard|hard)$/.test(arg)&&!options.profile){options.profile=arg.slice(10);continue;}
     const match=/^--(sessions|seconds|seed)=(\d+)$/.exec(arg);
-    if(!match||Object.hasOwn(options,match[1]))throw Error('Use --sessions=N --seconds=N [--seed=N]');
+    if(!match||Object.hasOwn(options,match[1]))throw Error('Use --sessions=N --seconds=N [--seed=N] [--profile=standard|hard]');
     options[match[1]]=Number(match[2]);
   }
   options.seed??=1;
@@ -123,7 +124,7 @@ async function main(options) {
       report.sessions.push(own.sessionId);save();
       const order=scenarioOrder(options.seed+round);
       for(let index=0;index<order.length&&!stopped;index++) {
-        generator=launch(['scripts/generate-traffic.cjs',order[index],`--seconds=${options.seconds}`,`--seed=${options.seed+round}`,'--engine=mixed',...(modelTest?['--holdout']:[])],`generator-${round}-${index}.log`);
+        generator=launch(['scripts/generate-traffic.cjs',order[index],`--seconds=${options.seconds}`,`--seed=${options.seed+round}`,'--engine=mixed',`--profile=${options.profile??'standard'}`,...(modelTest?['--holdout']:[])],`generator-${round}-${index}.log`);
         const timeout=Date.now()+(options.seconds+60)*1000;
         while(!generator.ended()) {
           if(stopped)requestStop(path.join(root,'.local-backups/traffic/session.lock'),generator.child.pid,'generator');

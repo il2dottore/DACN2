@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -72,6 +73,42 @@ class FrozenModelTests(unittest.TestCase):
                 frozen.phase(model, phase, truth)
             (model / "markov-reference.json").write_text('{}')
             with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                frozen.check(model)
+
+    def test_model_shipped_without_partitions_uses_only_complete_hashed_provenance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model, _ = self.fixture(root)
+            metadata = json.loads((model / "metadata.json").read_text())
+            metadata["dataset"] = str(root / "not-shipped")
+            diagnostics = model / "dataset-diagnostics.json"
+
+            def ship(groups):
+                diagnostics.write_text(json.dumps({
+                    "provenance": [{"split_group_id": group} for group in groups],
+                    "coverage": {part: {"groups": 1} for part in frozen.audit.PARTITIONS}}))
+                metadata["input_sha256"]["dataset-diagnostics.json"] = hashlib.sha256(diagnostics.read_bytes()).hexdigest()
+                (model / "metadata.json").write_text(json.dumps(metadata))
+
+            ship(["train", "validation", "test"])
+            self.assertEqual(frozen.check(model)[0]["seen_groups"], ["test", "train", "validation"])
+            ship(["train", "validation"])
+            with self.assertRaisesRegex(ValueError, "every used Gateway group"):
+                frozen.check(model)
+            diagnostics.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                frozen.check(model)
+
+    def test_partition_groups_bundled_with_a_moved_model_are_still_hash_checked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model, _ = self.fixture(root)
+            for part in frozen.audit.PARTITIONS:
+                (root / "data" / (part + "-groups.jsonl")).rename(model / (part + "-groups.jsonl"))
+            self.assertEqual(frozen.check(model)[0]["seen_groups"], ["test", "train", "validation"])
+            with (model / "test-groups.jsonl").open("a") as handle:
+                handle.write("\n")
+            with self.assertRaisesRegex(ValueError, "provenance changed"):
                 frozen.check(model)
 
 

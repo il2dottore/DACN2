@@ -5,6 +5,12 @@ const readline = require('node:readline');
 const { createHash } = require('node:crypto');
 const { isIP } = require('node:net');
 const FEATURES = ['r_no_grease','rho_ja4','m_cross','s_mux','h_ip','h_uri','h_query','r_static','r_ip','iat','l_markov','t_up'];
+// Per-client behaviour over a trailing history. The window keeps only the lowest and
+// highest client, so Pure (every client automated) and Mixed (some) stay separable.
+const HISTORY_WINDOWS = 3;
+const CLIENT_MEASURES = ['rate','rest','gap_median','gap_cv','pause_fraction','unique_query_per_request','unique_query_per_query','repeat_route','top_route'];
+const CLIENT_FEATURES = ['min','max'].flatMap(side => CLIENT_MEASURES.map(name => `client_${side}_${name}`));
+const ALL_FEATURES = [...FEATURES,...CLIENT_FEATURES];
 const VERSION = 'traffic-window.v2';
 const mean = values => values.length ? values.reduce((a,b) => a+b, 0)/values.length : null;
 function entropy(values) {
@@ -74,6 +80,39 @@ function summarize(requests, tls, previous = new Map(), markov = null, h2Observa
     key === 'l_markov' && !markov ? 'markov_reference_unavailable' : 'no_eligible_observations';
   return {values,reasons,coverage:{requests:requests.length,ip:ips.length,unique_ips:new Set(ips.map(r=>r.client_ip)).size,tls:captures.length,grease:grease.length,connections:connections.length,query:queries.length,static:staticSamples.length,m_cross:comparisons.length,h2:h2.length,h2_streams:streamSamples.filter(e=>e.status==='opened').length,h2_capture_errors:streamSamples.filter(e=>e.status!=='opened').length,upstream:requests.filter(r => Number.isFinite(v2 ? r.upstream_response_ms : r.upstream_headers_ms)).length,intervals:gaps.length}};
 }
+function clientBehavior(requests, from, to) {
+  const clients = new Map();
+  for (const r of [...requests].sort((a,b) => Date.parse(a.started_at)-Date.parse(b.started_at) || a.request_id.localeCompare(b.request_id))) {
+    if (!isIP(r.client_ip ?? '')) continue;
+    if (!clients.has(r.client_ip)) clients.set(r.client_ip,[]);
+    clients.get(r.client_ip).push({at:Date.parse(r.started_at)/1000,route:r.route,query:r.query_hash ?? 'none'});
+  }
+  const measured = [];
+  for (const rows of clients.values()) {
+    // Fewer than three requests give no usable gap distribution.
+    if (rows.length < 3) continue;
+    const gaps = rows.slice(1).map((row,i) => row.at-rows[i].at), sorted = [...gaps].sort((a,b) => a-b);
+    const middle = sorted.length/2, average = mean(gaps);
+    const queries = rows.map(row => row.query).filter(query => query !== 'none');
+    const routes = new Map();
+    for (const row of rows) routes.set(row.route,(routes.get(row.route)||0)+1);
+    measured.push([
+      rows.length/Math.max(to-from,1),
+      Math.max(sorted.at(-1),to-rows.at(-1).at),
+      sorted.length%2 ? sorted[Math.floor(middle)] : (sorted[middle-1]+sorted[middle])/2,
+      Math.sqrt(mean(gaps.map(gap => (gap-average)**2)))/Math.max(average,.001),
+      gaps.filter(gap => gap > .5).length/gaps.length,
+      new Set(queries).size/rows.length,
+      queries.length ? new Set(queries).size/queries.length : 0,
+      rows.slice(1).filter((row,i) => row.route === rows[i].route).length/gaps.length,
+      Math.max(...routes.values())/rows.length,
+    ]);
+  }
+  return Object.fromEntries(CLIENT_FEATURES.map((name,i) => {
+    const column = measured.map(row => row[i%CLIENT_MEASURES.length]);
+    return [name,column.length ? Math[i < CLIENT_MEASURES.length ? 'min' : 'max'](...column) : null];
+  }));
+}
 function csvCell(value) {
   if (value == null) return '';
   const s = typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -138,7 +177,7 @@ async function replay(directory, end, markov = null) {
     if (!windows.has(index)) windows.set(index,[]);
     windows.get(index).push(e);
   }
-  const columns = ['schema_version','session_id','window_start','window_end',...FEATURES,'window_label','window_status','missing_reasons','coverage','source_log_ref'];
+  const columns = ['schema_version','session_id','window_start','window_end',...FEATURES,'window_label','window_status','missing_reasons','coverage','source_log_ref',...(v2?CLIENT_FEATURES:[])];
   const temporary = path.join(directory,'windows.csv.tmp');
   const fd = fs.openSync(temporary,'w');
   const previous = new Map(), records = [];
@@ -148,14 +187,17 @@ async function replay(directory, end, markov = null) {
     for (let t = start; t < finish; t += 5000) {
       const requests = windows.get(rows)||[];
       const result = summarize(requests,tls,previous,markov,h2,profiles,{version:v2?2:1,streams:streamWindows.get(rows)||[]});
+      const history = [];
+      for (let i = Math.max(0,rows-HISTORY_WINDOWS+1); i <= rows; i++) history.push(...(windows.get(i)||[]));
+      const client = v2 ? clientBehavior(history,Math.max(start,t+5000-HISTORY_WINDOWS*5000)/1000,(t+5000)/1000) : {};
       const windowLabel = manifest.window_labels ? manifest.window_labels[rows]??null : manifest.window_label;
-      const row = [v2?VERSION:'traffic-window.v1',manifest.session_id,new Date(t).toISOString(),new Date(Math.min(t+5000,finish)).toISOString(),...FEATURES.map(k => result.values[k]),windowLabel||'',t+5000>finish?'partial':requests.length?'complete':'empty',result.reasons,result.coverage,'events.jsonl'];
+      const row = [v2?VERSION:'traffic-window.v1',manifest.session_id,new Date(t).toISOString(),new Date(Math.min(t+5000,finish)).toISOString(),...FEATURES.map(k => result.values[k]),windowLabel||'',t+5000>finish?'partial':requests.length?'complete':'empty',result.reasons,result.coverage,'events.jsonl',...Object.values(client)];
       fs.writeSync(fd,row.map(csvCell).join(',')+'\n');
       if (v2) records.push({schema_version:VERSION,session_id:manifest.session_id,
         split_group_id:manifest.split_group_id||manifest.session_id,
         window_start:new Date(t).toISOString(),window_end:new Date(Math.min(t+5000,finish)).toISOString(),
         window_label:windowLabel||null,window_status:t+5000>finish?'partial':requests.length?'complete':'empty',
-        ...result.values,missing_reasons:result.reasons,coverage:result.coverage});
+        ...result.values,...client,missing_reasons:result.reasons,coverage:result.coverage});
       rows++;
     }
     fs.fsyncSync(fd);
@@ -220,4 +262,4 @@ function createCollector(directory,sessionId,options = {}) {
     }
   };
 }
-module.exports = {FEATURES,VERSION,entropy,summarize,replay,createCollector};
+module.exports = {FEATURES,CLIENT_FEATURES,ALL_FEATURES,clientBehavior,VERSION,entropy,summarize,replay,createCollector};

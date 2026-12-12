@@ -1,0 +1,30 @@
+{
+  "schema_version": "traffic-window.v2",
+  "dataset_version": "dacn2-dataset.v6",
+  "dataset_mode": "pilot",
+  "feature_order": [
+    "r_no_grease",
+    "rho_ja4",
+    "m_cross",
+    "s_mux",
+    "h_ip",
+    "h_uri",
+    "h_query",
+    "r_static",
+    "r_ip",
+    "iat",
+    "l_markov",
+    "t_up"
+  ],
+  "label_map": {
+    "0": "Normal",
+    "1": "Flash_Crowd",
+    "2": "Pure_L7_DDoS",
+    "3": "Mixed_Traffic"
+  },
+  "units": {
+    "iat": "seconds",
+    "t_up": "seconds",
+    "r_ip": "requests/second/IP"
+  }
+}

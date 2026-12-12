@@ -24,12 +24,37 @@ spec.loader.exec_module(audit)
 LABELS = ("Normal", "Flash_Crowd", "Pure_L7_DDoS", "Mixed_Traffic")
 
 
+def seen_groups(folder, meta):
+    """Gateway groups the model has already used, always from hash-verified provenance."""
+    names = [part + "-groups.jsonl" for part in audit.PARTITIONS]
+    # Prefer copies bundled with the model: the training machine's path is not portable.
+    source = folder if any((folder / name).exists() for name in names) else Path(meta["dataset"])
+    files = {name: source / name for name in names}
+    if any(file.exists() for file in files.values()):
+        seen = set()
+        for name, file in files.items():
+            if hashlib.sha256(file.read_bytes()).hexdigest() != meta["input_sha256"][name]:
+                raise ValueError("Original partition provenance changed")
+            seen.update(json.loads(line)["split_group_id"] for line in file.read_text(encoding="utf-8").splitlines() if line)
+        return seen
+    # A model trained elsewhere (Colab) ships without its partitions. Its v6
+    # diagnostics list every source session and are pinned by the same metadata.
+    raw = (folder / "dataset-diagnostics.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != meta["input_sha256"]["dataset-diagnostics.json"]:
+        raise ValueError("Frozen artifact hash mismatch: dataset-diagnostics.json")
+    diagnostics = json.loads(raw)
+    seen = {row["split_group_id"] for row in diagnostics.get("provenance", [])}
+    if not seen or len(seen) != sum(diagnostics["coverage"][part]["groups"] for part in audit.PARTITIONS):
+        raise ValueError("Original partitions are missing and diagnostics do not list every used Gateway group")
+    return seen
+
+
 def check(folder):
     folder = Path(folder)
     schema = json.loads((folder / "schema.json").read_text(encoding="utf-8"))
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    if (tuple(schema.get("feature_order", [])) != audit.FEATURES or
-            tuple(meta.get("feature_order", [])) != audit.FEATURES or
+    order = tuple(schema.get("feature_order", []))
+    if (order not in audit.FEATURE_SETS or tuple(meta.get("feature_order", [])) != order or
             schema.get("label_map") != {str(i): label for i, label in enumerate(LABELS)} or
             schema.get("schema_version") != "traffic-window.v2"):
         raise ValueError("Frozen model schema/labels mismatch")
@@ -39,19 +64,13 @@ def check(folder):
     reference = json.loads((folder / "markov-reference.json").read_text(encoding="utf-8"))
     if reference.get("kind") != "train_reference":
         raise ValueError("Need the frozen training Markov reference")
-    seen = set()
-    for part in audit.PARTITIONS:
-        name = part + "-groups.jsonl"
-        file = Path(meta["dataset"]) / name
-        if hashlib.sha256(file.read_bytes()).hexdigest() != meta["input_sha256"][name]:
-            raise ValueError("Original partition provenance changed")
-        seen.update(json.loads(line)["split_group_id"] for line in file.read_text(encoding="utf-8").splitlines() if line)
+    seen = seen_groups(folder, meta)
     model = xgb.XGBClassifier(n_jobs=2)
     model.load_model(folder / "model.ubj")
     model.set_params(n_jobs=2, device="cpu")
-    if model.n_features_in_ != len(audit.FEATURES):
-        raise ValueError("Model must accept exactly 12 features")
-    return {"seen_groups": sorted(seen), "feature_order": audit.FEATURES,
+    if model.n_features_in_ != len(order):
+        raise ValueError("Model input width disagrees with its schema")
+    return {"seen_groups": sorted(seen), "feature_order": order,
             "model_sha256": hashlib.sha256((folder / "model.ubj").read_bytes()).hexdigest()}, model
 
 
@@ -85,16 +104,17 @@ def phase(model_directory, directory, truth_file):
     candidates, vectors = [], []
     with (directory / "windows.csv").open(encoding="utf-8-sig", newline="") as handle:
         rows = csv.DictReader(handle)
-        if any(feature not in (rows.fieldnames or []) for feature in audit.FEATURES):
+        order = checked["feature_order"]
+        if any(feature not in (rows.fieldnames or []) for feature in order):
             raise ValueError("Window CSV is missing required features")
         for i, row in enumerate(rows):
             try:
-                vector = [float(row[name]) for name in audit.FEATURES]
+                vector = [float(row[name]) for name in order]
                 coverage = json.loads(row["coverage"])
                 if (row["window_status"] != "complete" or not all(map(isfinite, vector)) or
-                        any(vector[audit.FEATURES.index(key)] < 0 for key in audit.FEATURES if key != "l_markov") or
-                        vector[audit.FEATURES.index("l_markov")] > 0 or
-                        any(vector[audit.FEATURES.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static")) or
+                        any(vector[order.index(key)] < 0 for key in order if key != "l_markov") or
+                        vector[order.index("l_markov")] > 0 or
+                        any(vector[order.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static")) or
                         coverage.get("requests", 0) < 2 or coverage.get("h2_capture_errors") != 0 or
                         coverage.get("h2_streams", 0) <= 0 or
                         any(coverage.get(key) != coverage["requests"] for key in ("ip", "query", "static", "grease", "m_cross"))):
@@ -105,7 +125,7 @@ def phase(model_directory, directory, truth_file):
             candidates.append((i, row))
             vectors.append(vector)
     if vectors:
-        # This is the only input to predict: twelve numeric measurements, no truth.
+        # This is the only input to predict: numeric schema measurements, no truth.
         with threadpool_limits(limits=2):
             probabilities = model.predict_proba(np.asarray(vectors))
         for (i, row), probabilities_row in zip(candidates, probabilities):
@@ -115,6 +135,7 @@ def phase(model_directory, directory, truth_file):
                             "expected": truth.get("window_labels", {}).get(str(i))})
     result = {"capture": str(truth_file.parent), "split_group_id": manifest["split_group_id"],
               "requested_scenario": truth.get("requested_scenario"), "model_sha256": checked["model_sha256"],
+              "workload_profile": truth.get("workload_profile") or "standard",
               "inference_mode": "phase_end_replay_not_realtime", "frozen_markov": True,
               "predictions": dict(Counter(row["predicted"] for row in windows)),
               "skipped": skipped, "windows": windows, "metrics": score(windows)}
@@ -137,7 +158,10 @@ def summary(directory):
         raise ValueError("Need four complete phases with one unchanged model and new Gateway group")
     if set(row["requested_scenario"] for row in phases) != set(LABELS) or any(not row["metrics"]["rows"] for row in phases):
         raise ValueError("Each of the four scenarios must have labelled eligible windows")
-    result = {"scope": "Fresh capture using the existing v5 workload family; not an unseen-tool or production evaluation",
+    profiles = {row.get("workload_profile", "standard") for row in phases}
+    if len(profiles) != 1:
+        raise ValueError("One evaluation must use one workload profile")
+    result = {"scope": "Fresh controlled-lab capture; not a production evaluation", "workload_profile": profiles.pop(),
               "inference_mode": "phase_end_replay_not_realtime", "model_sha256": phases[0]["model_sha256"],
               "per_scenario": {row["requested_scenario"]: row["metrics"] for row in phases},
               "skipped_windows": sum(len(row["skipped"]) for row in phases),

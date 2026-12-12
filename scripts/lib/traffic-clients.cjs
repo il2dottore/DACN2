@@ -12,6 +12,8 @@ async function sourceProxy(localAddress, gatewayPort=18444) {
   const sockets=new Set();
   const server=http.createServer((req,res)=>{res.writeHead(403);res.end();});
   server.on('connect',(req,client,head)=>{
+    // A refused or half-open tunnel may be reset by Chrome; that must not end the capture.
+    client.on('error',()=>client.destroy());
     if(req.url!==`127.0.0.1:${gatewayPort}`||sockets.size>=16) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
     const upstream=net.connect({host:'127.0.0.1',port:gatewayPort,localAddress});
     for(const socket of [client,upstream]) {

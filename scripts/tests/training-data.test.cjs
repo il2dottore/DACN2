@@ -8,7 +8,7 @@ const {FEATURES}=require('../lib/feature-window.cjs');
 const {parse,archiveExitedGenerator}=require('../collect-dataset.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
-const {GENERATOR_VERSION}=require('../lib/traffic-plan.cjs');
+const {GENERATOR_VERSION,HARD_VERSION}=require('../lib/traffic-plan.cjs');
 const human=id=>({request_id:id,status:200,ground_truth:'legitimate',client_id:id,engine:'chrome'});
 
 test('interrupted generator archives only its own dead lock and preserves captured data',async()=>{
@@ -48,6 +48,11 @@ test('v4 rejects behavior/role disagreement and token mixed labels from one inci
   assert.equal(labelFor([legitimate(1),legitimate(2),attack(1)],'Mixed_Traffic'),null);
   assert.equal(labelFor([legitimate(1),legitimate(2),attack(1),attack(2)],'Mixed_Traffic'),'Mixed_Traffic');
   assert.equal(labelFor([{...legitimate(1),behavior:'poll'}],'Normal'),null);
+  const hard=(row,behavior)=>({...row,behavior_version:HARD_VERSION,behavior});
+  assert.equal(labelFor([hard(legitimate(1),'refresh_waiter')],'Normal'),'Normal');
+  assert.equal(labelFor([hard(attack(1),'journey_bot')],'Pure_L7_DDoS'),'Pure_L7_DDoS');
+  assert.equal(labelFor([hard(attack(1),'refresh_waiter')],'Pure_L7_DDoS'),null);
+  assert.equal(labelFor([legitimate(1),hard(legitimate(2),'registration_journey')],'Normal'),null);
   assert.equal(labelFor([...Array.from({length:30},(_,i)=>attack(i)),legitimate(1),legitimate(2)],'Mixed_Traffic'),null);
 });
 

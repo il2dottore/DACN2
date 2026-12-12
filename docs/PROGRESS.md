@@ -1,5 +1,202 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-12 — Quyết định: giữ v6-client, dừng thử nghiệm
+
+- Người dùng không dùng stack và không muốn kiểm tra thêm. Model demo vẫn là `models/dacn2-v6-client`.
+- Đã gỡ profile sparse/blind2/blind3 và code chấm từng client khỏi repo. Bản lưu ở
+  `.local-backups/client-first/` (`integration/`, `removed-code/`). Các mục dưới là lịch sử.
+
+## 2026-12-12 — Xác nhận stack (ghi trước khi có kết quả)
+
+- Bản duy nhất được xét: stack, hash ở `.local-backups/client-first/SHA256`, không train lại.
+- 8 phiên mới: standard 770001–770002, hard 770011–770013, sparse 770021–770023. So với v6-client.
+- Thay model demo khi đủ cả: (1) recall Mixed gộp tăng, cận dưới khoảng tin cậy 95% theo phiên > 0;
+  (2) FPR gộp ≤2%, từng tập ≤5%; (3) accuracy standard và hard không giảm quá 2 điểm.
+  Tiêu chí blind3 đã đạt ở 7600xx, không đo lại.
+
+### Kết quả: trượt sát tiêu chí (1), CHƯA thay model demo
+
+  | Tập | v6-client acc / recall Mixed / FPR | Stack acc / recall Mixed / FPR |
+  |---|---|---|
+  | standard, 96 cửa sổ | 99,0% / 24/24 / 1/48 | 100% / 24/24 / 0/48 |
+  | hard, 144 | 100% / 36/36 / 0/72 | 100% / 36/36 / 0/72 |
+  | sparse, 142 | 88,0% / 20/36 / 1/70 | 96,5% / 32/36 / 0/70 |
+  | gộp, 382 | 95,3% / 80/96 / 2/190 | 98,7% / 92/96 / 0/190 |
+
+- (1) không đạt: recall Mixed tăng 12,5 điểm nhưng khoảng tin cậy là 0 đến +29,2, cận dưới phải > 0.
+  (2) và (3) đạt. Lỗi thiết kế: v6-client chỉ sót ở 2/8 phiên, nên bootstrap theo phiên có khoảng 10% lượt
+  không rút trúng phiên nào có chênh lệch; cận dưới không thể > 0 dù stack đúng hết.
+- Code tích hợp và model để ở `.local-backups/client-first/integration/`, chưa đưa vào repo. Script train
+  tái tạo đúng hash đóng băng; script chấm nháp cho đúng số liệu 7600xx. models/dacn2-v6-client không đổi.
+
+## 2026-12-12 — Chấm từng client trước: CV và tiêu chí holdout (ghi trước khi có kết quả)
+
+- Thử nghiệm: XGBoost nhị phân chấm bot/người cho từng client_ip (lịch sử 15 giây), rồi đưa điểm
+  client vào model cửa sổ ("stack"). IP, engine, nhãn không phải đầu vào. Không thu thêm dữ liệu train.
+- CV 5 fold theo Gateway, 3 seed, cửa sổ cũ → stack: accuracy 96,0% → 99,3%; recall Mixed sparse
+  85,8% → 96,4%; FPR hard 6,2% → 0,7%, sparse 7,8% → 0,4%. Xáo nhãn client: hỏng hẳn.
+- Giới hạn đã biết: họ bot chưa train vẫn lọt (journey_bot 0%, paced_bot 1,4% client bị gắn cờ).
+  journey_bot bị nhận ra nhờ nhịp nghỉ, là tham số của bộ sinh, không phải bằng chứng thực tế.
+- Holdout mới: sparse 760001–760005, hard 760011–760013, blind3 (jitter_bot, chưa xem)
+  760021–760024, standard 760031–760032, blind2 760041. Bản chính là stack, đóng băng trước khi thu.
+- Đổi trước khi thu holdout mới: bản chính là "luật client" (có client p>0,5 thì báo động; mọi client bị
+  cờ là Pure, một phần là Mixed; không có cờ thì model cửa sổ chọn Normal/Flash_Crowd). Lý do: trên 34
+  phiên cũ đã xem, luật bắt browse_bot Mixed 66/84, stack 30/84, v6-client 28/84. Stack là bản phụ.
+  Model không đổi, hash ở `.local-backups/client-first/SHA256`.
+- Lần thu bị ngắt ở 760011 do phiên Claude dừng (cleanup xác nhận). 3 capture dở nằm ở
+  `.local-backups/model-holdouts/interrupted/`, không chấm; chạy lại nguyên seed. 760001–760005 giữ lại.
+
+### Kết quả holdout 7600xx: bản chính (luật client) KHÔNG đạt; bản phụ (stack) đạt cả bốn tiêu chí
+
+  | Tập | v6-client acc / recall Mixed / FPR | Luật client (bản chính) | Stack (bản phụ) |
+  |---|---|---|---|
+  | standard, 96 cửa sổ | 95,8% / 24/24 / 1/48 | 93,8% / 24/24 / 4/48 | 96,9% / 24/24 / 1/48 |
+  | hard, 144 | 81,2% / 23/36 / 1/72 | 100% / 36/36 / 0/72 | 100% / 36/36 / 0/72 |
+  | sparse, 240 | 93,3% / 46/60 / 0/120 | 95,8% / 55/60 / 0/120 | 97,9% / 56/60 / 0/120 |
+  | blind3 jitter_bot, 192 | 58,3% / 12/48 / 0/96 | 68,8% / 36/48 / 0/96 | 68,2% / 35/48 / 0/96 |
+  | blind2, 48 | 100% / 12/12 / 0/24 | 100% / 12/12 / 0/24 | 100% / 12/12 / 0/24 |
+  | gộp, 720 | 82,4% / 117/180 / 2/360 | 89,4% / 163/180 / 4/360 | 90,4% / 163/180 / 1/360 |
+
+- Luật client trượt (2): FPR standard 8,3%, cả 4 cửa sổ ở phiên 760032; trượt sát (3): standard giảm 2,1 điểm.
+- Stack so với v6-client, khoảng tin cậy 95% theo phiên: accuracy +3,2 đến +13,2 điểm, recall Mixed +10,0
+  đến +43,3 điểm, FPR −0,8 đến 0. Đây là bản phụ, hai bản cùng chấm trên một holdout, nên chưa tự nhận.
+- Họ lạ jitter_bot: v6-client báo 17/96 cửa sổ tấn công, stack 82/96. Nhưng mọi cửa sổ Pure được stack báo
+  đều bị gọi là Mixed, chỉ 88/240 client jitter_bot bị gắn cờ, và phiên 760022 Mixed sót 12/12.
+- Client người bị gắn cờ nhầm: 12/1.624 (0,7%). Chưa đủ căn cứ để chặn theo client.
+- models/dacn2-v6-client chưa đổi. Evidence: `.local-backups/client-first/` (model, script, log).
+- Nhận khi đủ cả, so với v6-client trên cùng capture: (1) recall Mixed gộp tăng, cận dưới khoảng tin
+  cậy 95% theo phiên > 0; (2) FPR gộp ≤2%, từng tập ≤5%; (3) accuracy standard/hard không giảm quá
+  2 điểm; (4) recall tấn công blind3 không giảm.
+
+## 2026-12-12 — Mixed ít bot: kế hoạch và tiêu chí (ghi trước khi có kết quả)
+
+- Thêm `--profile=sparse` (Mixed có 1 journey_bot/paced_bot giữa 2–3 người; chỉ thu cặp
+  Flash_Crowd/Mixed_Traffic) và `--profile=blind2` (họ sniper_bot, chỉ để chấm). Seed cũ không đổi.
+- Train: 30 phiên sparse, seed 21000–21029, gộp vào corpus v5+hard. Giữ nguyên cấu hình XGBoost.
+- Holdout: sparse 750001–750004, hard 750011–750013, blind2 750021–750024, standard 750031–750032,
+  blind 750041–750042. Chấm v6-client và model mới trên cùng capture, một lần.
+- Chỉ nhận model mới nếu đủ cả: (1) recall Mixed trên sparse cao hơn v6-client; (2) FPR gộp ≤2% và
+  từng tập ≤5%; (3) accuracy trên standard và hard không giảm quá 2 điểm; (4) recall blind2 không giảm.
+
+### Kết quả: KHÔNG nhận model mới, giữ models/dacn2-v6-client
+
+- Corpus 5.876 cửa sổ/94 nhóm, ready:true; phân chia nhóm cũ không đổi. 15 phiên holdout mới, 717 cửa sổ:
+
+  | Tập | v6-client acc / recall Mixed / FPR | v7-sparse acc / recall Mixed / FPR |
+  |---|---|---|
+  | standard | 100% / 24/24 / 0% | 100% / 24/24 / 0% |
+  | hard | 97,2% / 36/36 / 4,2% | 93,1% / 36/36 / 6,9% |
+  | sparse | 91,7% / 33/48 / 1,0% | 81,3% / 35/48 / 1,0% |
+  | blind (browse_bot) | 84,0% / 10/24 / 0% | 76,6% / 3/24 / 0% |
+  | blind2 (sniper_bot) | 90,6% / 32/48 / 1,1% | 93,7% / 38/48 / 1,1% |
+  | gộp | 92,6% / 135/180 / 1,4% | 88,8% / 136/180 / 1,9% |
+
+- Tiêu chí: (1) đạt nhưng chỉ hơn 2 cửa sổ; (2) trượt, FPR hard 6,9%; (3) trượt, hard giảm 4,2 điểm;
+  (4) đạt. Chênh lệch recall Mixed gộp: khoảng tin cậy 95% theo phiên −12,8 đến +10,6 điểm.
+- v7-sparse còn gọi 27/178 cửa sổ Pure là Mixed (v6-client: 0). Vẫn báo động, nhưng sai nhãn.
+- CV 5 fold lại cho thấy dữ liệu sparse có ích (recall Mixed sparse 74,5% → 85,8%, hard 86,3% → 95,6%),
+  nhưng FPR sparse tăng 4,5% → 7,8%. Holdout mới không xác nhận mức tăng này.
+- Phiên bị sót ở cả hai model: chủ yếu 1 journey_bot + 2 người (750002, 750004), browse_bot và 750021.
+- v6-client trên cả 34 phiên lab: 91,6% accuracy, recall Mixed 304/408 (74,5%), FPR 8/814 (1,0%).
+- Evidence: `.local-backups/rescore/{v6-client,v7-sparse}-all34/`, `.local-backups/rejected-models/dacn2-v7-sparse/`.
+- Holdout 7500xx đã được xem, kể cả blind2; lần chọn sau cần seed và họ bot mới.
+
+## 2026-12-12 — Phạm vi: chỉ web đăng ký khóa học
+
+- Người dùng quyết định giữ `models/dacn2-v6-client` và chỉ làm web ban đầu. Đã xóa model v7-multisite,
+  `scripts/cross-site/` và `DACN2_ROUTE_TEMPLATES` của Gateway.
+- Lý do: trên web đặt vé chưa từng train, v6-client chỉ đạt 64,4% (FPR 45,8%); v7 đạt 86,5%/recall
+  95,4% nhưng FPR 11,7% vượt ngưỡng 10% đặt trước. Không được nói v6-client dùng được cho web khác.
+- Giữ bản sửa proxy: socket bị reset khi từ chối tunnel không còn làm hỏng phiên thu (có test).
+
+## 2026-12-12 — Chấm lại v6-client trên lab, 19 phiên
+
+- Thêm 8 phiên seed mới 740001–740008, model không đổi: 346/384 (90,1%). Gộp 19 phiên Linux:
+  828/911 (90,9%). Số này thay các kết quả 3 phiên ở mục dưới.
+- standard 6 phiên: 98,3%, recall 144/144, FPR 0/143. hard 8 phiên: 91,1%, recall 175/192
+  (91,1%, không còn là 100%), FPR 1/192. blind 5 phiên: 81,7%, recall 78/120, FPR 2/120.
+- Lớp yếu: Mixed đúng 152/228 (66,7%); 59 cửa sổ bị coi là Flash_Crowd, 17 là Pure. Normal và
+  Pure gần như không lỗi. Evidence: `.local-backups/rescore/v6-all19/comparison.json`.
+
+## 2026-12-12 — Model demo mới: models/dacn2-v6-client
+
+- Generator thêm `--profile=hard` (bot journey_bot/paced_bot đi đúng route người dùng; người
+  thật refresh_waiter/browse_compare đi lệch hành trình) và `--profile=blind` (browse_bot, chỉ
+  chạy với --holdout, prepareTraining từ chối). Kế hoạch v5 không đổi.
+- Thu 30 phiên hard (seed 20000–20029, 1.438 cửa sổ). Gộp corpus v5: 5.156 cửa sổ/64 nhóm
+  Gateway, ready:true, ở `.local-backups/combined-v5v6/`.
+- Giữ 12 feature, thêm 18 feature theo client (min/max qua các IP của 9 số đo, lịch sử 15 giây).
+  Train cân bằng theo lớp trong từng đời generator. Chọn bằng CV 5 fold theo Gateway, không dùng
+  holdout: hard accuracy 80,0% → 91,7%, recall 79,3% → 95,2%, FPR 9,2% → 4,3%. Độ lệch accuracy
+  giữa các fold ±6,5 điểm.
+- Holdout, hai model trên cùng capture (`scripts/rescore-holdouts.cjs`):
+
+  | Tập | v5 acc / recall / FPR | v6-client acc / recall / FPR |
+  |---|---|---|
+  | hard, 144 cửa sổ | 48,6% / 30,6% / 33,3% | 88,2% / 100% / 1,4% |
+  | blind browse_bot, 144 | 51,4% / 100% / 50% | 84,0% / 68,1% / 0% |
+  | v5 Linux, 143 | 100% / 100% / 0% | 96,5% / 100% / 0% |
+  | tháng 11, 24 | 87,5% / 100% / 8,3% | 100% / 100% / 0% |
+
+- Chạy trực tiếp, seed mới: standard 730001 48/48; hard 730002 48/48. Người thật Normal (3 phiên,
+  chỉ 12 cửa sổ đủ điều kiện): v5 11/12, v6-client 12/12.
+- Kiểm tra học vẹt: xáo nhãn ~25%; riêng l_markov 31% trên hard; bỏ l_markov và t_up thì hard
+  vẫn 87,9%. 10 seed train: hard 88,4% ±0,4, v5 Linux 96,5% ±0,0.
+- Chưa đạt: blind Mixed chỉ 13/36 được báo, 23 bị coi là Flash_Crowd. CV bỏ họ journey_bot/
+  paced_bot còn recall 60%/47%. Trên v5 Linux thấp hơn v5 3,5 điểm (nhầm Mixed → Pure, không bỏ
+  sót). Tập hard/blind đã được xem; lần chọn model sau cần seed và họ bot mới.
+- Lịch sử 15 giây nghĩa là khi traffic đổi kiểu, nhãn có thể trễ tối đa 3 cửa sổ.
+
+## 2026-12-12 — Điểm mốc "họ tấn công chưa thấy"
+
+- Thêm `scripts/family-folds.cjs` (5 fold theo Gateway, fit lại Markov trong từng fold) và
+  `scripts/benchmark-families.py` (bỏ từng họ, đối chứng cùng số phiên, 5 seed, kiểm tra học vẹt).
+  Báo cáo: `.local-backups/family-benchmark/report-v5.json`. Không lưu hay chọn model.
+- Recall phát hiện tấn công khi họ chưa thấy: poll 100%, cache_bust 100%, crawl 99,9%; FPR 0%.
+- Nhận đúng nhãn Pure khi họ chưa thấy (đối chứng): poll 60% (88%), cache_bust 94% (96%),
+  crawl 54% (100%). Phần sai chuyển sang Mixed.
+- Xáo nhãn theo phiên: 24,5%, không thấy rò rỉ. Riêng l_markov: recall 99,95%, FPR 0,1%.
+  Bỏ l_markov: accuracy 94,1%, FPR 4,8%. Bỏ từng feature khác: không đổi đáng kể.
+- Diễn giải: ba họ bot đều không đi theo hành trình đăng ký, nên bài đo này quá dễ và không chứng
+  minh khả năng tổng quát. Cần bot đi đúng hành trình và người thật đi lệch hành trình.
+
+## 2026-12-12 — Khôi phục model từ kho lịch sử
+
+- Giải nén `.local-backups.rar` vào `.local-backups/history-rar/` (bỏ profile Chrome, exe,
+  khoá TLS, ZIP CICIDS2017). Model `xgboost-caf5858c-first` khớp đủ 13 hash với corpus v5
+  3.718 cửa sổ/34 nhóm. Đã chép sang `models/dacn2-v5-caf5858c/` kèm `*-groups.jsonl`.
+- Nguyên nhân dacn2-xgboost3 kém: Colab nhận `pilot-1000-plus-normal-20261209.zip` (fixture)
+  thay vì `dacn2-v5-ready-colab.zip` (capture thật). Khi train với file thật, đặt
+  `ALLOW_PILOT = False`.
+- Chấm model v5 đóng băng, không train lại: capture Linux mới 143/143; holdout tháng 11 21/24;
+  người thật Normal 10/11; bộ sinh v4/v4.1 116/116; v3 8/24; v2 32/80 (nhãn v2/v3 đã bị
+  loại vì không phân biệt rõ hành vi, chỉ dùng tham khảo).
+- Bỏ l_markov và train lại: test v5 còn 89,6%, holdout tháng 11 còn 12/24. Model phụ thuộc
+  mạnh vào chuỗi route của bộ sinh.
+- Gộp dữ liệu cũ (5 seed, giữ một đời bộ sinh ra ngoài): v4 không đổi kết quả; v3 làm FPR trên
+  người thật tăng 9% → 82%; v2 tăng holdout tháng 11 lên 24/24 nhưng v3 chỉ 36%. Không gộp.
+- Tiếp theo: thu kịch bản khó (bot đi đúng hành trình, tốc độ chậm, crowd nặng) và thêm Normal
+  từ người thật, giữ riêng một họ tấn công để chấm mù.
+
+## 2026-12-12 — Cài lại môi trường Linux, tích hợp model dacn2-xgboost3
+
+- Đã prune toàn bộ Docker và tạo lại `~/.dacn2-ml`, `node_modules`, `.env.team`, cert lab,
+  stack `compose.team.yaml`. Dump DB cũ (chỉ seed, 0 đăng ký) và pip freeze ở
+  `.local-backups/pre-prune-20261212/`.
+- Model ở `models/dacn2-xgboost3/` (SHA model 9fe65351…). ZIP không kèm partition, nên
+  `frozen-model.py` lấy Gateway group đã dùng từ `dataset-diagnostics.json` có kiểm hash và
+  đếm đủ nhóm. Có regression test.
+- Nguồn train: hash validation/test trùng fixture 1.000 dòng sinh bởi `dataset-v6.test.cjs`.
+  Train gồm 800 dòng fixture và 3 cửa sổ Normal capture thật.
+- Fixture: test 83% (macro-F1 0,860), validation 55% (FPR 65%), tái lập đúng xác suất trong ZIP.
+- Capture mới, seed 700201–700203, 60 giây/kịch bản, 143 cửa sổ: accuracy 25,9%, macro-F1
+  0,115. 142/143 cửa sổ bị đoán Flash_Crowd, 0/72 cửa sổ Pure/Mixed được phát hiện. Model không
+  đổi trong lúc chạy, cleanup xác nhận. Evidence: `.local-backups/model-tests/batch-*`.
+- Trong 800 dòng fixture train, r_no_grease, rho_ja4, m_cross, h_ip, h_query, r_static là hằng
+  số. Phần lớn giá trị capture nằm ngoài khoảng train (t_up, h_ip, rho_ja4: 100%).
+- Kết luận: tích hợp chạy được, model KHÔNG dùng được để phát hiện. Tiếp theo: thu corpus thật
+  đủ ngưỡng `ready:true` rồi train lại, không chỉnh theo 3 seed trên.
+
 ## Dataset v6 offline và Colab TreeSHAP
 
 Notebook kiểm toán cửa sổ nguồn trước train. Loại bản sao cùng session/thời

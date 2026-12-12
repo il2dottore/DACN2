@@ -7,11 +7,24 @@ const scenarios = {
   Mixed_Traffic: {},
 };
 const GENERATOR_VERSION = 'traffic-behavior.v5';
+const HARD_VERSION = 'traffic-behavior.v6';
+// blind shares the hard legitimate workload; its attack family never enters training.
+const PROFILES = {
+  standard: {version: GENERATOR_VERSION, human: ['registration_journey'], bot: ['poll', 'cache_bust', 'crawl']},
+  hard: {version: HARD_VERSION, human: ['registration_journey', 'refresh_waiter', 'browse_compare'],
+    bot: ['journey_bot', 'paced_bot']},
+  blind: {version: HARD_VERSION, human: ['registration_journey', 'refresh_waiter', 'browse_compare'], bot: ['browse_bot']},
+};
+const BLIND_BEHAVIORS = PROFILES.blind.bot;
+function allowedBehaviors(version, truth) {
+  const role = truth === 'legitimate' ? 'human' : 'bot';
+  return [...new Set(Object.values(PROFILES).filter(p => p.version === version).flatMap(p => p[role]))];
+}
 
 function parseOptions(args) {
   const [scenario, ...flags] = args;
   if (!Object.hasOwn(scenarios, scenario)) throw Error('Choose Normal, Flash_Crowd, Pure_L7_DDoS or Mixed_Traffic');
-  const options = { scenario, seconds: 20, seed: 1, engine: 'mixed' };
+  const options = { scenario, seconds: 20, seed: 1, engine: 'mixed', profile: 'standard' };
   const seen = new Set();
   for (const flag of flags) {
     if(flag === '--holdout') {
@@ -22,11 +35,16 @@ function parseOptions(args) {
       if(seen.has('engine') || !['chrome','node','mixed'].includes(flag.slice(9))) throw Error('Use --engine=chrome|node|mixed');
       seen.add('engine');options.engine=flag.slice(9);continue;
     }
+    if (flag.startsWith('--profile=')) {
+      if(seen.has('profile') || !Object.hasOwn(PROFILES, flag.slice(10))) throw Error('Use --profile=standard|hard|blind');
+      seen.add('profile');options.profile=flag.slice(10);continue;
+    }
     const match = /^--(seconds|rps|seed)=(\d+)$/.exec(flag);
     if (!match || seen.has(match[1])) throw Error('Use unique --seconds=N --rps=N --seed=N');
     seen.add(match[1]);
     options[match[1]] = Number(match[2]);
   }
+  if (options.profile === 'blind' && !options.holdout) throw Error('Blind traffic is evaluation-only; add --holdout');
   if (!Number.isSafeInteger(options.seconds) || options.seconds < 5 || options.seconds > 300) throw Error('Duration must be 5..300 seconds');
   if (options.rps !== undefined && (!Number.isSafeInteger(options.rps) || options.rps < 1 || options.rps > 20)) throw Error('RPS must be 1..20');
   if (!Number.isSafeInteger(options.seed) || options.seed < 1 || options.seed > 2147483647) throw Error('Seed must be 1..2147483647');
@@ -51,11 +69,14 @@ function clientPlans(options) {
     const role = human ? 'human' : 'bot';
     const node = index === population - 1;
     // Consume the same draws for every role so nuisance settings stay paired.
-    const botBehavior = ['poll', 'cache_bust', 'crawl'][Math.floor(rng() * 3)];
+    const families = PROFILES[options.profile ?? 'standard'];
+    const botBehavior = families.bot[Math.floor(rng() * families.bot.length)];
+    // Single-choice standard humans draw nothing, keeping v5 seeds reproducible.
+    const humanBehavior = families.human.length > 1 ? families.human[Math.floor(rng() * families.human.length)] : families.human[0];
     profiles.push({
       role, engine: options.engine === 'mixed' ? (node ? 'node' : 'chrome') : options.engine,
       id: 'client-' + index,
-      behavior: role === 'human' ? 'registration_journey' : botBehavior,
+      behavior: role === 'human' ? humanBehavior : botBehavior,
       // Cached browsers and asset-fetching crawlers both occur across sessions.
       fetch_assets: rng() < .65, query_probability: draw(.1, .5),
       ua_override_probability: draw(0, .15),
@@ -66,7 +87,41 @@ function clientPlans(options) {
   return profiles;
 }
 
+// One visit of the v6 workloads. Bots reuse legitimate routes, so route order
+// alone cannot identify them; pacing, repetition and query variety still differ.
+function hardVisit(client, courseIds, rng) {
+  const assets = client.fetch_assets ? ['/lab/assets/app.css', '/lab/assets/app.js', '/lab/assets/icon.svg'] : [];
+  const pick = () => '/courses/' + courseIds[Math.floor(rng() * courseIds.length)];
+  const between = (low, high) => low + Math.floor(rng() * (high - low + 1));
+  const list = () => '/courses' + (rng() < client.query_probability ? '?view=available' : '');
+  if (client.behavior === 'refresh_waiter') {
+    const course = pick(), watched = rng() < .5 ? '/courses' : course;
+    return ['/lab/page', ...assets, list(), ...Array(between(3, 8)).fill(watched), course, course + '/registrations'];
+  }
+  if (client.behavior === 'browse_compare' || client.behavior === 'browse_bot') {
+    const visit = rng() < .5 ? ['/lab/page', ...assets] : [];
+    for (let i = between(2, 5); i > 0; i--) visit.push(...(rng() < .6 ? [list()] : []), pick());
+    return visit;
+  }
+  const course = client.behavior === 'paced_bot' ? (client.target ??= pick()) : pick();
+  const visit = ['/lab/page', ...assets, client.behavior === 'paced_bot' ? '/courses?view=' + between(1, 1000000) : list(), course];
+  if (rng() < .7) visit.push(course + '/registrations');
+  return visit;
+}
+
+function hardAction(client, courseIds, rng) {
+  if (!client.journey?.length) client.journey = hardVisit(client, courseIds, rng);
+  const route = client.journey.shift();
+  client.journey_end = client.journey.length === 0;
+  // A person reads before refreshing or opening another course, not between page assets.
+  client.reading = client.journey_end || (client.behavior === 'refresh_waiter' ? client.journey[0] === route :
+    client.behavior === 'browse_compare' && route.startsWith('/courses'));
+  return { route, registration: route.endsWith('/registrations'), spoof: rng() < client.ua_override_probability };
+}
+
+const HARD_ONLY = ['refresh_waiter', 'browse_compare', 'journey_bot', 'paced_bot', 'browse_bot'];
 function nextAction(client, courseIds, rng) {
+  if (HARD_ONLY.includes(client.behavior)) return hardAction(client, courseIds, rng);
   const assets = ['/lab/assets/app.css', '/lab/assets/app.js', '/lab/assets/icon.svg'];
   let route, registration = false, journeyEnd = false;
   if (client.behavior === 'registration_journey') {
@@ -96,6 +151,11 @@ function nextAction(client, courseIds, rng) {
 }
 
 function nextDelay(client, rng) {
+  if (client.behavior === 'refresh_waiter' || client.behavior === 'browse_compare') {
+    return Math.round((client.reading ? client.dwell_ms * (client.journey_end ? 1 : .5) : 20 + rng() * 100) * (.7 + rng() * .6));
+  }
+  // paced_bot copies human dwell; its fixed target and varying query remain.
+  if (client.behavior === 'paced_bot') return Math.round((client.journey_end ? client.dwell_ms : 20 + rng() * 100) * (.7 + rng() * .6));
   if (client.behavior === 'registration_journey') {
     return Math.round((client.journey_end ? client.dwell_ms : 20 + rng() * 100) * (.7 + rng() * .6));
   }
@@ -131,4 +191,5 @@ function seededRandom(seed) {
   };
 }
 
-module.exports = { scenarios, parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, scenarioOrder, GENERATOR_VERSION };
+module.exports = { scenarios, parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, scenarioOrder,
+  GENERATOR_VERSION, HARD_VERSION, PROFILES, BLIND_BEHAVIORS, allowedBehaviors };
