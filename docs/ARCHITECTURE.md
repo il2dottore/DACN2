@@ -736,6 +736,48 @@ Alternatives: adopting the master plan's separate TASKS/DECISIONS logs or adding
 
 Impact: checkpoint references in the plan are aligned; application architecture and report KPI targets are unchanged. Verification: local Markdown link and consistency checks recorded in docs/PROGRESS.md.
 
+## Defence loop on K3s (2026-12-13)
+
+`Chrome/Node → Gateway (host) → Service dacn2-app/backend (K3s) → db-bridge → PostgreSQL (Docker)`
+
+`scripts/defense-controller.py` is the only writer of firewall rules and replicas. It runs inside a live session
+and reads the windows that the collector writes every 5 s.
+
+- **Window state.** v6-client labels each window. `idle`: fewer than 2 requests. `unclassified`: TLS/HTTP2 evidence
+  missing. `unknown`: no finished window for 15 s.
+- **Firewall.** The label never selects a client; each one needs its own evidence over 15 s: ≥8 requests with rest ≤0.6 s and
+  gap CV ≤0.30, or ≥3 query strings that are all new. In Pure/Mixed: limit (1 req/s, 30 s) after 2 consecutive
+  windows, block (60 s) after 4. In any other state: limit after 4, never block. Thresholds were chosen on training
+  captures only. A model scoring clients was rejected earlier by the user; these are plain rules.
+- **Fail-safe.** Rules live in Gateway memory with a TTL. After 15 s without the controller the Gateway applies only
+  20 req/s (burst 40) per IP. If Kubernetes fails, replicas stay as they are.
+- **Autoscaling.** `clamp(ceil(forwarded RPS / C), 1, 5)`; refused and Gateway-served requests do not count. Up at once, down to the
+  60 s peak, no scale-up in Pure, hold in unknown. Not an HPA: CPU stays under 3% of a core here, and one controller avoids
+  two owners of `spec.replicas`.
+- **Isolation.** NetworkPolicy: only this node reaches the backend, and the backend reaches only the database bridge. The controller's
+  2-hour token may read and scale that one Deployment, nothing else.
+- **Metrics.** Labels come from fixed sets; client addresses stay in the session's `decisions.jsonl`.
+
+**Known gap: distributed low-and-slow attacks.** Evidence is per address and needs ≥8 requests or ≥3 fresh queries in 15 s. Measured
+with the same total rate over 50 and 100 addresses, no bot was caught and v6-client answered Normal (docs/PROGRESS.md).
+Optional mitigation, off by default: `--crowd-evidence` (`scripts/crowd_evidence.py`) blocks addresses that share one automation pattern over 60 s when at least
+5 addresses and 25% of all active ones show it. It ignores the model label and does not change the model's 30 inputs. It misses bots that copy a full visit.
+
+Captures made with the firewall on go to `.local-backups/defense-tests`, never to training or holdout folders.
+
+## Traffic from another machine (2026-12-13)
+
+`traffic-app (Windows) → SSH tunnel → relay 127.0.0.1:18447 → Gateway 127.0.0.1:18444`
+
+- The GUI opens Chrome/Node on the host machine. Scenario plans, dispatch and transports are shared with `scripts/generate-traffic.cjs`
+  (`scripts/lib/traffic-{plan,run,clients}.cjs`), so a seed means the same plan in both.
+- The relay (`scripts/lib/traffic-relay.cjs`, only with `--traffic-relay` on a defence session) forwards bytes and binds each client's `127.0.x.y` source.
+  TLS ends at the Gateway, so JA4/HTTP2 belong to the host's clients. Sent directly, every client would share one IP.
+- Nothing new listens on the LAN; the Gateway stays loopback-only. The relay accepts one run at a time, options that `parseOptions` accepts, that run's
+  addresses, and the Gateway as the only target. It drops a run after 15 s of silence. Calls need a custom header and a loopback Host, against web pages.
+- Trust boundary: SSH access to the lab machine plus local processes on both machines, as for the existing lab token.
+- Not Electron: a local page with Node and the installed Chrome needs one dependency (`playwright-core`).
+
 ## Decisions still required
 
 - Validate the proposed Windows/Docker/k3d topology under actual workload in M1; survey results below do not prove full-lab capacity.

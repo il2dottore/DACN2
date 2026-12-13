@@ -54,6 +54,29 @@ func main() {
 		log.Fatal("request ID initialization failed")
 	}
 	telemetry.labContent = browserConfig != nil && browserConfig.trafficLab
+	policyToken, policyAddr, err := readPolicyConfig(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if policyToken != "" {
+		policy := newMitigationPolicy(time.Now)
+		policy.audit = func(rules []policyRule) {
+			encoded, err := json.Marshal(struct {
+				SchemaVersion int          `json:"schema_version"`
+				Event         string       `json:"event"`
+				At            time.Time    `json:"at"`
+				Rules         []policyRule `json:"rules"`
+			}{1, "gateway_policy", time.Now().UTC(), rules})
+			if err == nil {
+				requestLog.Print(string(encoded))
+			}
+		}
+		telemetry.policy = policy
+		admin := &http.Server{Addr: policyAddr, Handler: policy.adminHandler(policyToken),
+			ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+		go func() { log.Fatal(admin.ListenAndServe()) }()
+		log.Printf("Firewall policy API on http://%s (bearer token required)", policyAddr)
+	}
 
 	server := &http.Server{
 		Addr:              config.listen,

@@ -1,5 +1,23 @@
 # DACN2 — L7 cyber-defense lab
 
+## Auto-scale, tường lửa và Grafana (K3s)
+
+```bash
+scripts/defense-lab.sh up        # PostgreSQL, backend trên K3s, Prometheus, Grafana
+scripts/monitoring.sh open       # Grafana: http://127.0.0.1:3300 (xem không cần đăng nhập)
+scripts/defense-lab.sh demo      # Normal → Flash → Mixed → DDoS → hạ nhiệt, khoảng 6 phút, in bảng kết quả
+scripts/defense-lab.sh start     # chỉ mở phiên, tự phát traffic bằng scripts/generate-traffic.cjs
+scripts/defense-lab.sh stop      # xoá luật, đưa backend về 1 Pod
+```
+
+**Phát traffic từ máy host bằng GUI:** giải nén `traffic-app/dist/DACN2-Traffic.zip` (tạo bằng `traffic-app/pack.sh`) trên Windows rồi nhấp đúp
+`start.cmd`; xem [traffic-app](traffic-app/README.md). Phía máy ảo dùng `scripts/defense-lab.sh host`, `start.cmd` tự gọi lệnh này qua SSH.
+
+Thêm `--clients=10..100` vào `demo` để chia cùng tổng tải cho nhiều IP; mặc định hệ thống
+không phát hiện được kiểu này; thêm `--crowd-evidence` để bật dấu hiệu nhiều IP cùng kiểu (thử nghiệm, xem PROGRESS).
+Cần dừng dashboard Compose trước (cổng 5173). Kết quả đo và giới hạn: [PROGRESS](docs/PROGRESS.md);
+thiết kế: [ARCHITECTURE](docs/ARCHITECTURE.md); xử lý sự cố: [DEPLOYMENT](docs/DEPLOYMENT.md).
+
 ## Train XGBoost từ bộ CSV đã được duyệt
 
 ### Đo trên họ tấn công chưa thấy

@@ -1,5 +1,23 @@
 # Deployment and recovery
 
+## Defence lab on K3s (2026-12-13)
+
+Needs K3s with `kubectl`, Docker, `.env.team`, Go, Node, Chrome and `~/.dacn2-ml` (xgboost). Commands: `scripts/defense-lab.sh`
+and `scripts/monitoring.sh` (run without arguments for help).
+
+| Symptom | Check / recovery |
+|---|---|
+| Backend CrashLoopBackOff | PostgreSQL container stopped (it does not restart by itself): `scripts/defense-lab.sh up` |
+| Grafana shows "Đã dừng" | No live session: `scripts/defense-lab.sh start` |
+| "Bộ điều khiển đã dừng" | Rules expire within 60 s; read `controller.log`, then stop and start the session |
+| Session crashed and left Pods | `kubectl -n dacn2-app scale deployment/backend --replicas=1` |
+| Pods Evicted | Disk is low; free space, then run `up` again |
+| traffic-app: "Chưa nối máy lab" | Read the "DACN2 - may lab" window: wrong password, lab not `up`, or a session already running (`scripts/defense-lab.sh stop`) |
+
+Emergency stop: `node scripts/generate-traffic.cjs stop`, then `scripts/defense-lab.sh stop`. Prometheus keeps 15 days or 1.5 GB on a
+volume. Grafana and Prometheus are ClusterIP only; the dashboard source is `monitoring/make-dashboard.py`.
+Secrets: `backend-db` comes from `.env.team`; the Grafana admin password is random and kept in the cluster.
+
 ## Team Live on a new Windows checkout (2026-11-05)
 
 Prerequisites: Git, Node>=22.19, Go>=1.27.3, Chrome installed under Program Files,

@@ -4,7 +4,7 @@ const fs = require('node:fs'),
   net = require('node:net'),
   https = require('node:https');
 const { X509Certificate, createHash, randomBytes } = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { runCommand } = require('./lib/lab-command.cjs');
@@ -12,6 +12,7 @@ const { prepareCourses, cleanupCourses } = require('./lib/dashboard-data.cjs');
 const { createLiveAdapter } = require('../dashboard/server/live-adapter.cjs');
 const { loadLiveConfig } = require('./lib/dashboard-config.cjs');
 const { createCollector } = require('./lib/feature-window.cjs');
+const { startRelay, RELAY_PORT } = require('./lib/traffic-relay.cjs');
 const root = path.resolve(__dirname, '..');
 const testMode = process.argv.includes('--test-db');
 const database = testMode ? 'dacn2_test' : 'dacn2';
@@ -19,6 +20,25 @@ const teamMode = process.argv.includes('--team-db');
 const trafficLab = process.argv.includes('--traffic-lab');
 if (trafficLab && !testMode) {
   console.error('--traffic-lab requires --test-db');
+  process.exit(1);
+}
+// --k8s: the Gateway forwards to the dacn2-app Service on K3s, and defense-controller.py
+// classifies windows, installs firewall rules and scales the backend.
+const k8sMode = process.argv.includes('--k8s') && process.argv[2] !== 'stop';
+const flag = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const modelDir = path.resolve(root, flag('model') ?? 'models/dacn2-v6-client');
+const capacity = Number(flag('capacity'));
+// Optional cross-client firewall evidence; off unless asked for.
+const crowdEvidence = process.argv.includes('--crowd-evidence');
+const POLICY_ADDR = '127.0.0.1:18446', METRICS_HOST = '10.42.0.1', METRICS_PORT = 19100;
+if (k8sMode && !(trafficLab && teamMode && capacity >= 0.5 && capacity <= 100000)) {
+  console.error('--k8s requires --team-db --test-db --traffic-lab and --capacity=RPS_PER_POD (0.5..100000)');
+  process.exit(1);
+}
+// --traffic-relay: traffic-app on another machine may drive this session (see lib/traffic-relay.cjs).
+const relayMode = process.argv.includes('--traffic-relay');
+if (relayMode && !k8sMode && process.argv[2] !== 'stop') {
+  console.error('--traffic-relay requires --k8s');
   process.exit(1);
 }
 let env, tlsDir;
@@ -44,7 +64,7 @@ let db,
   lockOwned = false,
   finalizing,
   stopWatch;
-let gatewayAgent;
+let gatewayAgent, relay;
 let initializing = true,
   stopRequested = false;
 const report = {
@@ -55,6 +75,8 @@ const report = {
   mode: 'native-direct-browser',
   databaseMode: teamMode ? 'compose-team' : 'native',
   trafficLab,
+  defense: k8sMode,
+  ...(k8sMode ? { capacity, crowdEvidence } : {}),
   fixtureIds,
   cleanup: false,
 };
@@ -85,13 +107,13 @@ function ensureRunning() {
 function log(message) {
   console.log(message);
 }
-async function portFree(port) {
+async function portFree(port, host = '127.0.0.1') {
   await new Promise((resolve, reject) => {
     const s = net.createServer();
     s.once('error', () =>
       reject(Error(`Cổng ${port} đang dùng; không tự dừng tiến trình khác.`)),
     );
-    s.listen(port, '127.0.0.1', () => s.close(resolve));
+    s.listen(port, host, () => s.close(resolve));
   });
 }
 async function stopChild(child) {
@@ -132,12 +154,33 @@ function child(command, args, options, file) {
   });
   c.once('close', () => {
     fs.closeSync(fd);
+    if (!stopping && file === 'controller.log') {
+      // Keep serving: the Gateway's rules expire and its per-IP fallback limit takes over.
+      report.controllerError = 'Bộ điều khiển đã dừng; xem controller.log.';
+      log(report.controllerError);
+      return;
+    }
     if (!stopping && file !== 'chrome.log') {
       report.error = 'Một dịch vụ của phiên đã dừng.';
       requestStop(1);
     }
   });
   return c;
+}
+function kubectl(args) {
+  return execFileSync('kubectl', args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+function prepareK8s() {
+  const app = ['-n', 'dacn2-app'];
+  const name = kubectl(['get', 'configmap', 'backend-config', ...app, '-o', 'jsonpath={.data.DB_NAME}']);
+  if (name !== database) throw Error(`Backend K3s dùng ${name}, phiên dùng ${database}.`);
+  const ip = kubectl(['get', 'service', 'backend', ...app, '-o', 'jsonpath={.spec.clusterIP}']);
+  const { cluster } = JSON.parse(kubectl(['config', 'view', '--raw', '--minify', '-o', 'json'])).clusters[0];
+  const caFile = path.join(out, 'k8s-ca.pem');
+  fs.writeFileSync(caFile, Buffer.from(cluster['certificate-authority-data'], 'base64'));
+  // Short-lived token of the account that may only read and scale this one Deployment.
+  const token = kubectl(['create', 'token', 'dacn2-scaler', ...app, '--duration=2h']).trim();
+  return { upstream: `http://${ip}:3000`, api: cluster.server, caFile, token };
 }
 async function snapshot(database) {
   const c = new Client({
@@ -167,8 +210,19 @@ async function shutdown(code = 0) {
     clearInterval(collectorTimer);
     adapter?.close();
     gatewayAgent?.destroy();
+    // No await before this: on SIGTERM Vite exits the whole process unless its close() has already begun.
     if (server) await server.close();
+    await relay?.close();
     for (const c of [...children].reverse()) await stopChild(c);
+    if (k8sMode) {
+      try {
+        kubectl(['scale', 'deployment/backend', '-n', 'dacn2-app', '--replicas=1']);
+        report.scaledToOne = true;
+      } catch {
+        report.scaledToOne = false;
+        code = 1;
+      }
+    }
     if (collector) {
       try { report.dataset = await collector.close(); }
       catch (error) { report.collectorError = error.message; code = 1; }
@@ -207,16 +261,28 @@ async function shutdown(code = 0) {
 }
 process.on('SIGINT', () => requestStop());
 process.on('SIGTERM', () => requestStop());
+// A closed SSH window must still clean up, although its terminal can no longer be written to.
+process.on('SIGHUP', () => requestStop());
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   try {
     for (const p of [5173, 13001, 18444]) await portFree(p);
+    if (k8sMode) {
+      await portFree(18446);
+      await portFree(METRICS_PORT, METRICS_HOST);
+      if (relayMode) await portFree(RELAY_PORT);
+    }
     const lockFd = fs.openSync(lock, 'wx');
     lockOwned = true;
     collector = createCollector(path.join(out,'dataset'),stamp, {
       label: process.env.DACN2_WINDOW_LABEL,
-      markovFile: process.env.DACN2_MARKOV_REFERENCE,
+      // Live windows must use the frozen model's own training reference.
+      markovFile: k8sMode ? path.join(modelDir, 'markov-reference.json') : process.env.DACN2_MARKOV_REFERENCE,
+      clients: k8sMode,
     });
+    // Let events of the window that just ended arrive before it is summarized.
+    if (k8sMode) await delay(400);
     collectorTimer = setInterval(() => {
       collector.flush().catch(error => {
         report.collectorError = error.message;
@@ -370,6 +436,8 @@ process.on('SIGTERM', () => requestStop());
       directConfig: { token: browserToken },
       database,
     });
+    const k8s = k8sMode ? prepareK8s() : null;
+    const policyToken = randomBytes(32).toString('hex');
     const backendEnv = {
       ...process.env,
       ...env,
@@ -377,7 +445,7 @@ process.on('SIGTERM', () => requestStop());
       HOST: '127.0.0.1',
       PORT: '13001',
     };
-    child(
+    if (!k8s) child(
       process.execPath,
       ['dist/main.js'],
       { cwd: path.join(root, 'backend'), env: backendEnv },
@@ -385,7 +453,8 @@ process.on('SIGTERM', () => requestStop());
     );
     const gatewayEnv = {
       ...process.env,
-      DACN2_UPSTREAM_URL: 'http://127.0.0.1:13001',
+      DACN2_UPSTREAM_URL: k8s?.upstream ?? 'http://127.0.0.1:13001',
+      ...(k8s ? { DACN2_NETWORK_MODE: 'k3s-lab', DACN2_POLICY_TOKEN: policyToken, DACN2_POLICY_ADDR: POLICY_ADDR } : {}),
       DACN2_LISTEN_ADDR: '127.0.0.1:18444',
       DACN2_BROWSER_ORIGIN: 'http://127.0.0.1:5173',
       DACN2_BROWSER_TOKEN: browserToken,
@@ -394,12 +463,24 @@ process.on('SIGTERM', () => requestStop());
     };
     delete gatewayEnv.DACN2_TLS_KEYLOG;
     delete gatewayEnv.SSLKEYLOGFILE;
-    child(
+    const gatewayProcess = child(
       binary,
       [],
       { cwd: tlsDir, env: gatewayEnv },
       'gateway.log',
     );
+    if (k8s) {
+      child(
+        process.env.DACN2_ML_PYTHON ?? path.join(require('node:os').homedir(), '.dacn2-ml/bin/python'),
+        [path.join(root, 'scripts/defense-controller.py'), out, `--model=${modelDir}`, `--capacity=${capacity}`,
+          `--gateway-pid=${gatewayProcess.pid}`, ...(crowdEvidence ? ['--crowd-evidence'] : [])],
+        { cwd: root, env: { ...process.env, DACN2_POLICY_TOKEN: policyToken, DACN2_POLICY_ADDR: POLICY_ADDR,
+          DACN2_K8S_API: k8s.api, DACN2_K8S_CA_FILE: k8s.caFile, DACN2_SCALER_TOKEN: k8s.token,
+          DACN2_METRICS_ADDR: `${METRICS_HOST}:${METRICS_PORT}` } },
+        'controller.log',
+      );
+      log(`Phòng thủ: ${path.basename(modelDir)}, 1–5 Pod, C=${capacity} req/s/Pod. Nhật ký: ${path.join(out, 'decisions.jsonl')}`);
+    }
     let ready = false;
     for (let i = 0; i < 40 && !stopping; i++) {
       try {
@@ -432,10 +513,16 @@ process.on('SIGTERM', () => requestStop());
       path.join(out, 'result.json'),
       JSON.stringify(report, null, 2),
     );
+    if (relayMode) {
+      relay = await startRelay({ liveDirectory: out, lockFile: path.join(root, '.local-backups/traffic/session.lock'),
+        evidence: path.join(root, '.local-backups/defense-tests/traffic'),
+        session: { sessionId: stamp, token: browserToken, courseIds: fixtureIds.map(String), spki, ca: ca.toString(), capacity, crowdEvidence } });
+      log(`Relay cho traffic-app: 127.0.0.1:${RELAY_PORT} (máy khác kết nối qua SSH tunnel).`);
+    }
     log('DEMO TRỰC TIẾP: http://127.0.0.1:5173/demo');
     log('Dashboard: http://127.0.0.1:5173/dashboard');
     log(
-      `Chrome → HTTPS Gateway18444 → NestJS13001 → ${database}. ${testMode ? 'QA: dừng sẽ dọn fixture.' : 'Đăng ký được lưu lâu dài; dừng không xoá dữ liệu.'}`,
+      `Chrome → HTTPS Gateway18444 → ${k8sMode ? 'K3s dacn2-app/backend' : 'NestJS13001'} → ${database}. ${testMode ? 'QA: dừng sẽ dọn fixture.' : 'Đăng ký được lưu lâu dài; dừng không xoá dữ liệu.'}`,
     );
     if (!process.argv.includes('--no-browser')) {
       const chrome = path.join(

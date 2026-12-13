@@ -1,5 +1,20 @@
 # Current milestone
 
+2026-12-13 traffic-app: GUI on the Windows host drives the lab through an SSH tunnel and relay. Tunnel and calibration work from Windows.
+L7 DDoS measured from Windows; GUI fixed at 3-4 addresses and no RAM check, by user request. Open: full Normal/Flash/Mixed runs from Windows. See docs/PROGRESS.md.
+
+2026-12-13 cross-client evidence (`--crowd-evidence`, off by default): 50-100 address basic bots now 202/225 caught, 0 human requests refused;
+journey_bot still 0/52. One connection failure near a scale-up missed the "no failed request" criterion. Decided by the user: keep it off by default and
+enable it only for distributed-attack demos. Rollback: .local-backups/global-evidence/rollback.sh. See docs/PROGRESS.md.
+
+2026-12-13 distributed test: the same rate over 50-100 addresses evades both v6-client (Normal 13/13) and the firewall (0 bots
+caught). Open decision for the user: report it as a limitation, or add cross-client evidence. See docs/PROGRESS.md.
+
+2026-12-13 latest: autoscaling, per-client firewall and Grafana run on K3s around v6-client
+(`scripts/defense-lab.sh`). Four scored demos: 0/4071 human requests refused, 17/20 bot clients caught, one
+browse_bot in Mixed missed completely. C=3 req/s per Pod is a demo budget (one Pod measured ~570 req/s at p95 1.5 ms).
+Open: NAT-shared clients, controller auto-restart, real users. See docs/PROGRESS.md.
+
 2026-12-12 latest: user decided to keep models/dacn2-v6-client and stop model experiments and testing.
 Per-client stack code and sparse/blind2/blind3 profiles were removed from the repo (archived in
 .local-backups/client-first). Entries below are historical.

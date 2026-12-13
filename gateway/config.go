@@ -15,10 +15,11 @@ type gatewayConfig struct {
 
 func readGatewayConfig(getenv func(string) string) (gatewayConfig, error) {
 	networkMode := getenv("DACN2_NETWORK_MODE")
-	if networkMode != "" && networkMode != "compose-team" {
+	if networkMode != "" && networkMode != "compose-team" && networkMode != "k3s-lab" {
 		return gatewayConfig{}, fmt.Errorf("unsupported DACN2_NETWORK_MODE")
 	}
 	teamMode := networkMode == "compose-team"
+	k3sMode := networkMode == "k3s-lab"
 
 	listen := getenv("DACN2_LISTEN_ADDR")
 	if listen == "" {
@@ -35,7 +36,7 @@ func readGatewayConfig(getenv func(string) string) (gatewayConfig, error) {
 	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" ||
 		(u.Path != "" && u.Path != "/") || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery ||
 		u.Fragment != "" || u.RawFragment != "" ||
-		(!loopbackEndpoint(u.Host) && !(teamMode && u.Host == "backend:3000")) {
+		(!loopbackEndpoint(u.Host) && !(teamMode && u.Host == "backend:3000") && !(k3sMode && k3sServiceEndpoint(u.Host))) {
 		return gatewayConfig{}, fmt.Errorf("upstream must be an allowed HTTP origin without credentials, non-root path, query or fragment")
 	}
 	return gatewayConfig{listen: listen, upstream: u}, nil
@@ -48,6 +49,20 @@ func loopbackEndpoint(value string) bool {
 	}
 	address, err := netip.ParseAddr(host)
 	if err != nil || address.Zone() != "" || !address.IsLoopback() {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535
+}
+
+// k3sServiceEndpoint accepts only an explicit IP:port in the default K3s service CIDR.
+func k3sServiceEndpoint(value string) bool {
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return false
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil || address.Zone() != "" || !netip.MustParsePrefix("10.43.0.0/16").Contains(address) {
 		return false
 	}
 	n, err := strconv.Atoi(port)

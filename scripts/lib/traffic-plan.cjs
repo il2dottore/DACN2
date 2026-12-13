@@ -39,8 +39,8 @@ function parseOptions(args) {
       if(seen.has('profile') || !Object.hasOwn(PROFILES, flag.slice(10))) throw Error('Use --profile=standard|hard|blind');
       seen.add('profile');options.profile=flag.slice(10);continue;
     }
-    const match = /^--(seconds|rps|seed)=(\d+)$/.exec(flag);
-    if (!match || seen.has(match[1])) throw Error('Use unique --seconds=N --rps=N --seed=N');
+    const match = /^--(seconds|rps|seed|clients)=(\d+)$/.exec(flag);
+    if (!match || seen.has(match[1])) throw Error('Use unique --seconds=N --rps=N --seed=N --clients=N');
     seen.add(match[1]);
     options[match[1]] = Number(match[2]);
   }
@@ -48,6 +48,11 @@ function parseOptions(args) {
   if (!Number.isSafeInteger(options.seconds) || options.seconds < 5 || options.seconds > 300) throw Error('Duration must be 5..300 seconds');
   if (options.rps !== undefined && (!Number.isSafeInteger(options.rps) || options.rps < 1 || options.rps > 20)) throw Error('RPS must be 1..20');
   if (!Number.isSafeInteger(options.seed) || options.seed < 1 || options.seed > 2147483647) throw Error('Seed must be 1..2147483647');
+  if (options.clients !== undefined) {
+    if (!Number.isSafeInteger(options.clients) || options.clients < 10 || options.clients > MAX_CROWD) throw Error('Clients must be 10..' + MAX_CROWD);
+    const bot = scenario === 'Pure_L7_DDoS' ? options.clients : scenario === 'Mixed_Traffic' ? Math.floor(options.clients / 2) : 0;
+    return { ...options, rps: options.rps ?? 20, human: options.clients - bot, bot };
+  }
   const rng = seededRandom(options.seed);
   const population = 3 + Math.floor(rng() * 2);
   const bot = scenario === 'Pure_L7_DDoS' ? population : scenario === 'Mixed_Traffic' ? population - 2 : 0;
@@ -55,7 +60,27 @@ function parseOptions(args) {
   return { ...options, rps: options.rps ?? rps, human: population - bot, bot };
 }
 
+// Many sources sharing the same bounded total rate: a distributed, low-and-slow workload.
+// One client in five is Chrome, whatever its role, so the engine never reveals a bot.
+const MAX_CROWD = 100, VISIT_ACTIONS = 5;
+function crowdPlans(options) {
+  const rng = seededRandom(options.seed);
+  const draw = (low, high) => low + rng() * (high - low);
+  const families = PROFILES[options.profile ?? 'standard'];
+  const pick = list => list[Math.floor(rng() * list.length)];
+  // Below the dispatcher's cap; a saturated dispatcher would space everyone evenly.
+  const gap = 1000 * options.clients / (.8 * options.rps);
+  return Array.from({ length: options.clients }, (_, index) => {
+    const role = options.bot && (!options.human || index % 2 === 1) ? 'bot' : 'human';
+    return { role, engine: options.engine === 'mixed' ? (index % 5 === 0 ? 'chrome' : 'node') : options.engine, id: 'client-' + index,
+      behavior: pick(families[role]), fetch_assets: rng() < .65, query_probability: draw(.1, .5),
+      ua_override_probability: draw(0, .15), dwell_ms: gap * VISIT_ACTIONS * draw(.7, 1.3),
+      repeat_probability: draw(.65, .95), pause_ms: gap * draw(.7, 1.3) };
+  });
+}
+
 function clientPlans(options) {
+  if (options.clients !== undefined) return crowdPlans(options);
   const rng = seededRandom(options.seed);
   // Skip the population and rate draws already consumed in parseOptions.
   rng();
@@ -162,6 +187,12 @@ function nextDelay(client, rng) {
   return Math.round(client.pause_ms * (.5 + rng()));
 }
 
+// The loopback address one client uses as its source.
+// A crowd gets its own /24 per seed, so no phase reuses an address blocked in another.
+function sourceAddress(options, index) {
+  return options.clients ? `127.0.${1 + options.seed % 250}.${10 + index}` : '127.0.0.' + (10 + (options.seed * 4 + index) % 128);
+}
+
 function scenarioOrder(seed) {
   const order = Object.keys(scenarios);
   const rng = seededRandom(seed);
@@ -191,5 +222,5 @@ function seededRandom(seed) {
   };
 }
 
-module.exports = { scenarios, parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, scenarioOrder,
+module.exports = { scenarios, parseOptions, validateSession, seededRandom, clientPlans, sourceAddress, nextAction, nextDelay, scenarioOrder,
   GENERATOR_VERSION, HARD_VERSION, PROFILES, BLIND_BEHAVIORS, allowedBehaviors };

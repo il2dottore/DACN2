@@ -1,5 +1,18 @@
 # Lab API contracts — backend and Gateway
 
+## Traffic relay — 2026-12-13
+
+`127.0.0.1:18447`, header `X-DACN2-Relay: 1`, JSON. Errors: `{error}` with 400, 403, 404, 409 or 413.
+
+| Call | Purpose |
+|---|---|
+| `GET /session` | Lab token, course IDs, certificate, SPKI and clock (`now`) |
+| `GET /status?run=ID` | Heartbeat, stop request, last controller decision |
+| `POST /run` `{id, args}` | Reserve the lab; `args` are `generate-traffic.cjs` arguments |
+| `POST /calibrate` `{id, clients, engines}` | Register client stacks before the scenario |
+| `POST /finish` `{id, state, started_at, ended_at, records, counts}` | Store evidence, return the score |
+| `CONNECT 127.0.0.1:18444` + `X-DACN2-Source` | Byte tunnel from one of the run's addresses |
+
 ## Training telemetry v2 — 2026-11-08
 
 Additive Gateway request event schema_version=2 retains v1 fields for UI/history.
@@ -363,3 +376,17 @@ additive fields. CSV schema traffic-window.v1 has 12 ordered feature columns,
 session/window keys, optional label, duration status, missing_reasons, coverage,
 and a session-local events.jsonl reference. Missing numeric cells are empty.
 This is a pilot contract; compatibility and capture gaps are in FEATURE_SPEC.
+
+# Firewall policy API — 2026-12-13
+
+Off unless `DACN2_POLICY_TOKEN` (≥32 characters) is set. Listens on `DACN2_POLICY_ADDR`, loopback only, default
+`127.0.0.1:18446`. Every call needs `Authorization: Bearer <token>`.
+
+- `PUT /policy` replaces the whole rule set atomically; any invalid rule rejects the update:
+  `{"rules":[{"ip":"10.0.0.9","action":"block|limit","ttl_seconds":60,"rate_per_second":1,"reason":"..."}]}`.
+  At most 1024 rules, TTL 1..600 s. An empty list is also the controller's heartbeat.
+- `GET /policy` returns `rules`, `counters` and `fallback_active`. `DELETE /policy` removes every rule.
+
+A refused request gets 429 with `Retry-After: 1` and code `POLICY_LIMITED`, `POLICY_BLOCKED` or `FALLBACK_LIMITED`; its
+`gateway_request` event carries the same lowercase value in `outcome`. `/gateway/health` is never refused.
+`DACN2_NETWORK_MODE=k3s-lab` additionally permits an `http://10.43.x.x:port` upstream.

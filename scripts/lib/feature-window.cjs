@@ -80,15 +80,16 @@ function summarize(requests, tls, previous = new Map(), markov = null, h2Observa
     key === 'l_markov' && !markov ? 'markov_reference_unavailable' : 'no_eligible_observations';
   return {values,reasons,coverage:{requests:requests.length,ip:ips.length,unique_ips:new Set(ips.map(r=>r.client_ip)).size,tls:captures.length,grease:grease.length,connections:connections.length,query:queries.length,static:staticSamples.length,m_cross:comparisons.length,h2:h2.length,h2_streams:streamSamples.filter(e=>e.status==='opened').length,h2_capture_errors:streamSamples.filter(e=>e.status!=='opened').length,upstream:requests.filter(r => Number.isFinite(v2 ? r.upstream_response_ms : r.upstream_headers_ms)).length,intervals:gaps.length}};
 }
-function clientBehavior(requests, from, to) {
+// One row of CLIENT_MEASURES per client IP with enough requests to measure.
+function clientMeasures(requests, from, to) {
   const clients = new Map();
   for (const r of [...requests].sort((a,b) => Date.parse(a.started_at)-Date.parse(b.started_at) || a.request_id.localeCompare(b.request_id))) {
     if (!isIP(r.client_ip ?? '')) continue;
     if (!clients.has(r.client_ip)) clients.set(r.client_ip,[]);
     clients.get(r.client_ip).push({at:Date.parse(r.started_at)/1000,route:r.route,query:r.query_hash ?? 'none'});
   }
-  const measured = [];
-  for (const rows of clients.values()) {
+  const measured = new Map();
+  for (const [ip,rows] of clients) {
     // Fewer than three requests give no usable gap distribution.
     if (rows.length < 3) continue;
     const gaps = rows.slice(1).map((row,i) => row.at-rows[i].at), sorted = [...gaps].sort((a,b) => a-b);
@@ -96,7 +97,7 @@ function clientBehavior(requests, from, to) {
     const queries = rows.map(row => row.query).filter(query => query !== 'none');
     const routes = new Map();
     for (const row of rows) routes.set(row.route,(routes.get(row.route)||0)+1);
-    measured.push([
+    measured.set(ip,[
       rows.length/Math.max(to-from,1),
       Math.max(sorted.at(-1),to-rows.at(-1).at),
       sorted.length%2 ? sorted[Math.floor(middle)] : (sorted[middle-1]+sorted[middle])/2,
@@ -108,6 +109,10 @@ function clientBehavior(requests, from, to) {
       Math.max(...routes.values())/rows.length,
     ]);
   }
+  return measured;
+}
+function clientBehavior(requests, from, to) {
+  const measured = [...clientMeasures(requests, from, to).values()];
   return Object.fromEntries(CLIENT_FEATURES.map((name,i) => {
     const column = measured.map(row => row[i%CLIENT_MEASURES.length]);
     return [name,column.length ? Math[i < CLIENT_MEASURES.length ? 'min' : 'max'](...column) : null];
@@ -119,7 +124,7 @@ function csvCell(value) {
   return '"' + s.replaceAll('"','""') + '"';
 }
 // Replay reads one bounded session, capped explicitly to avoid unbounded lab memory.
-async function replay(directory, end, markov = null) {
+async function replay(directory, end, markov = null, options = {}) {
   const manifestPath = path.join(directory,'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath,'utf8'));
   const v2 = manifest.schema_version === VERSION;
@@ -180,7 +185,7 @@ async function replay(directory, end, markov = null) {
   const columns = ['schema_version','session_id','window_start','window_end',...FEATURES,'window_label','window_status','missing_reasons','coverage','source_log_ref',...(v2?CLIENT_FEATURES:[])];
   const temporary = path.join(directory,'windows.csv.tmp');
   const fd = fs.openSync(temporary,'w');
-  const previous = new Map(), records = [];
+  const previous = new Map(), records = [], clientRows = [];
   let rows = 0;
   try {
     fs.writeSync(fd,columns.join(',')+'\n');
@@ -189,7 +194,12 @@ async function replay(directory, end, markov = null) {
       const result = summarize(requests,tls,previous,markov,h2,profiles,{version:v2?2:1,streams:streamWindows.get(rows)||[]});
       const history = [];
       for (let i = Math.max(0,rows-HISTORY_WINDOWS+1); i <= rows; i++) history.push(...(windows.get(i)||[]));
-      const client = v2 ? clientBehavior(history,Math.max(start,t+5000-HISTORY_WINDOWS*5000)/1000,(t+5000)/1000) : {};
+      const from = Math.max(start,t+5000-HISTORY_WINDOWS*5000)/1000, to = (t+5000)/1000;
+      const client = v2 ? clientBehavior(history,from,to) : {};
+      // Live control only: the same measures per client, for the firewall. Never a model input.
+      if (v2 && options.clients && t+5000 <= finish) clientRows.push({window_start:new Date(t).toISOString(),
+        clients:[...clientMeasures(history,from,to)].map(([ip,row]) => ({ip,seconds:to-from,
+          ...Object.fromEntries(CLIENT_MEASURES.map((name,i) => [name,row[i]]))}))});
       const windowLabel = manifest.window_labels ? manifest.window_labels[rows]??null : manifest.window_label;
       const row = [v2?VERSION:'traffic-window.v1',manifest.session_id,new Date(t).toISOString(),new Date(Math.min(t+5000,finish)).toISOString(),...FEATURES.map(k => result.values[k]),windowLabel||'',t+5000>finish?'partial':requests.length?'complete':'empty',result.reasons,result.coverage,'events.jsonl',...Object.values(client)];
       fs.writeSync(fd,row.map(csvCell).join(',')+'\n');
@@ -206,6 +216,12 @@ async function replay(directory, end, markov = null) {
   if (v2) {
     const output=path.join(directory,'windows.jsonl');
     fs.writeFileSync(output+'.tmp',records.map(r=>JSON.stringify(r)+'\n').join(''));
+    // clients.jsonl is replaced first, so a reader that sees a window also finds its clients.
+    if (options.clients) {
+      const clients=path.join(directory,'clients.jsonl');
+      fs.writeFileSync(clients+'.tmp',clientRows.map(r=>JSON.stringify(r)+'\n').join(''));
+      fs.renameSync(clients+'.tmp',clients);
+    }
     fs.renameSync(output+'.tmp',output);
   }
   Object.assign(manifest,{ended_at:end,rows,duplicates,late_completions:late,malformed_lines:truncated,markov_version:markov?.version||null,markov_kind:markov?.kind||null,profiles_version:profiles?.version||null,csv_sha256:createHash('sha256').update(fs.readFileSync(path.join(directory,'windows.csv'))).digest('hex')});
@@ -233,7 +249,7 @@ function createCollector(directory,sessionId,options = {}) {
   let buffer = '', count = 0, pending = Promise.resolve(), closed = false;
   function flush() {
     const end = new Date().toISOString();
-    pending = pending.then(() => replay(directory,end));
+    pending = pending.then(() => replay(directory,end,null,{clients:options.clients}));
     return pending;
   }
   return {
@@ -262,4 +278,4 @@ function createCollector(directory,sessionId,options = {}) {
     }
   };
 }
-module.exports = {FEATURES,CLIENT_FEATURES,ALL_FEATURES,clientBehavior,VERSION,entropy,summarize,replay,createCollector};
+module.exports = {FEATURES,CLIENT_FEATURES,ALL_FEATURES,CLIENT_MEASURES,clientMeasures,clientBehavior,VERSION,entropy,summarize,replay,createCollector};

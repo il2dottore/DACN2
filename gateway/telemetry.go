@@ -67,6 +67,7 @@ type gatewayTelemetry struct {
 	report     func(gatewayRequestEvent)
 	queryKey   [32]byte
 	labContent bool
+	policy     *mitigationPolicy
 }
 
 func gatewayConnContext(ctx context.Context, c net.Conn) context.Context {
@@ -210,6 +211,9 @@ func (g *gatewayTelemetry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.observe(http.HandlerFunc(g.route)).ServeHTTP(w, r)
 }
 func (g *gatewayTelemetry) route(w http.ResponseWriter, r *http.Request) {
+	if g.refuse(w, r) {
+		return
+	}
 	if g.labContent && r.Method == "GET" {
 		if asset, ok := labAssets[r.URL.Path]; ok {
 			w.Header().Set("Content-Type", asset.kind)
@@ -234,6 +238,32 @@ func (g *gatewayTelemetry) route(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		_, _ = io.WriteString(w, body)
 	}
+}
+
+// refuse answers a request the firewall rejects. It stays inside observe, so a
+// refused request is still logged and the classifier keeps seeing real demand.
+func (g *gatewayTelemetry) refuse(w http.ResponseWriter, r *http.Request) bool {
+	if g.policy == nil || r.URL.Path == "/gateway/health" {
+		return false
+	}
+	s, ok := r.Context().Value(requestStateKey).(*gatewayRequestState)
+	if !ok {
+		return false
+	}
+	decision := g.policy.decide(s.event.ClientIP)
+	if decision == "" {
+		return false
+	}
+	s.mu.Lock()
+	s.event.RouteKind = "gateway_local"
+	s.event.Outcome = decision
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Retry-After", "1")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = io.WriteString(w, `{"statusCode":429,"code":"`+strings.ToUpper(decision)+`"}`)
+	return true
 }
 
 func (g *gatewayTelemetry) observe(next http.Handler) http.Handler {

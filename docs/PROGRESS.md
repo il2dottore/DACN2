@@ -1,5 +1,108 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-13 — Ứng dụng phát traffic trên máy host (`traffic-app/`)
+
+- GUI chọn 4 kịch bản hoặc cả bốn, số giây, seed, loại bot. Chrome/Node chạy trên máy host, đi qua SSH tunnel và relay để giữ IP riêng từng client.
+- Chạy qua GUI, seed 11, 60 giây mỗi pha, app giải nén riêng nhưng vẫn nằm trong máy ảo: người bị từ chối 0/1120 request; bot Mixed 314/441,
+  DDoS 465/594, 5/5 client bot bị bắt. Gần bằng lượt CLI cùng seed (334/441 và 467/588). Một request bot lỗi `Failed to fetch` khoảng 1,5 giây sau khi tăng Pod,
+  giống lỗi Chrome chung máy với K3s đã ghi bên dưới.
+- Đã thử: nút dừng, `generate-traffic.cjs stop`, app bị kill (relay nhả khoá trong 17 giây), 100 IP, profile blind, SIGHUP vào phiên (dọn sạch, về 1 Pod).
+  `demo --seed=11 --seconds=30` vẫn chạy sau khi tách lõi dùng chung.
+- Lỗi tự gây ra rồi đã sửa: đóng relay trước Vite khiến Vite thoát tiến trình khi nhận SIGTERM, phiên không dọn (một lượt `demo`). Nay `server.close()` được gọi
+  trước mọi `await`; SIGTERM, `stop` giữa lượt chạy và đóng terminal đều dọn sạch. Fixture của hai phiên lỗi đã xoá theo ID.
+- Người dùng đã chạy trên Windows: `start.cmd`, SSH tunnel và hiệu chuẩn hoạt động, nhưng ba lượt dừng sau 1–5 request vì phanh RAM 1 GB lấy từ bộ sinh trong máy ảo.
+  Theo yêu cầu người dùng, ứng dụng trên máy host không kiểm tra RAM nữa. Bộ sinh trong máy ảo giữ ngưỡng 1 GB.
+- L7 DDoS chạy đủ 60 giây từ Windows (phiên 1797158706321): 3 bot, seed 14: DDoS 10/12 cửa sổ, từ chối 418/551, tối đa 2 Pod. Chạy lại cùng seed khi IP còn bị chặn:
+  551/551, không tính là lượt độc lập. 25 IP, seed 15: Normal 12/12, từ chối 13/886, 4 Pod (đúng giới hạn tấn công phân tán bên dưới).
+- Theo yêu cầu người dùng, GUI bỏ lựa chọn số IP, cố định 3–4. Báo cáo phải ghi điều kiện này và kèm kết quả 10–100 IP; CLI vẫn giữ `--clients=N`.
+- **Chưa thử:** Normal, Flash Crowd, Mixed đủ 60 giây từ Windows (hai lượt Flash Crowd bị dừng sớm).
+- Rollback: `.local-backups/traffic-app/before.tar.gz`.
+
+## 2026-12-13 — Dấu hiệu toàn cục cho tấn công phân tán (tiêu chí ghi TRƯỚC khi đo)
+
+- Thử `scripts/crowd_evidence.py`, bật bằng `--crowd-evidence`, mặc định tắt. Trong 60 giây, một client có dấu hiệu nếu gửi ≥8 request và
+  (a) gọi lặp API mà không mở trang, hoặc (b) có ≥3 query và không query nào lặp lại. Chỉ chặn khi cùng một dấu hiệu có ở ≥5 IP và ≥25% số IP,
+  trong 2 lần xét liên tiếp. Nhãn model không tham gia.
+- Ngưỡng chọn bằng mô phỏng ngoại tuyến của bộ sinh (seed 90001–90025, standard và hard), không dùng blind.
+- Đo trên K3s, 120 giây mỗi pha, mỗi cấu hình một lượt, seed mới: standard 50 IP (5001), standard 100 (5011), hard 25 (5021), hard 50 (5031),
+  standard 3–4 client (5041).
+- **Đạt khi đủ cả:** (1) người bị từ chối ≤1% request ở từng lượt và ≤2% client gộp; (2) standard 50 và 100 IP: bắt ≥50% client bot ở
+  cả Mixed lẫn DDoS; (3) lượt 3–4 client: không báo động toàn cục, không người nào bị từ chối; (4) không request nào lỗi.
+  Hard chỉ báo cáo tỷ lệ bắt bot: mô phỏng cho thấy `journey_bot` không bị phát hiện.
+- Không đạt thì gỡ bằng `.local-backups/global-evidence/before.tar.gz`.
+
+### Kết quả: đạt (1)(2)(3); (4) không đạt đúng chữ. Người dùng chốt: mặc định TẮT, chỉ bật khi demo tấn công phân tán
+
+| Lượt | Người bị từ chối | Bot bị bắt, Mixed | Bot bị bắt, DDoS | Bot đầu tiên bị chặn |
+|---|---|---|---|---|
+| standard 50 IP | 0/4695 | 24/25 | 48/50 | 55,8 / 22,6 giây |
+| standard 100 IP | 0/4467 | 40/50 | 90/100 | 59,1 / 52,9 giây |
+| hard 25 IP | 0/3585 | 0/12 | 11/25 | — / 36,8 giây |
+| hard 50 IP | 0/3470 | 15/25 | 29/50 | 66,0 / 57,4 giây |
+| standard 3–4 client | 0/2515 | 1/1 | 3/3 | luật cũ, không báo động toàn cục |
+
+- (4): lượt standard 50 đầu tiên dừng ở pha Normal vì 1/1800 request của người lỗi kết nối (`Failed to fetch`, POST), 1,6 giây sau khi tăng Pod. Khi đó
+  chưa có luật hay báo động nào, nên không phải do tính năng này; nhiều khả năng do Chrome chung máy với K3s bị ngắt khi có card mạng mới. Đã chạy lại
+  cùng seed 5001, bảng trên là lượt chạy lại; không có request lỗi ở các lượt hoàn tất.
+- Ở bốn lượt nhiều IP, không bot nào bị bắt chỉ nhờ luật cũ. `paced_bot` 55/60; `journey_bot` 0/52, đúng như mô phỏng. Model vẫn gọi các pha này là Normal.
+- Từ giây 75 trở đi, request bot bị từ chối: standard 50 là 89–92%, standard 100 là 80–88%.
+- Giới hạn: bot và người đều do cùng một bộ sinh tạo ra, luật được thiết kế khi đã biết hành vi bot cơ bản. Dấu hiệu "không mở trang" có thể sai với web
+  một trang (SPA) mở lâu và tự làm mới; phải đo với người dùng thật trước khi bật ngoài lab. Bot chỉ cần mở trang định kỳ là né được.
+- Rollback: bỏ `--crowd-evidence` (tắt ngay), hoặc `.local-backups/global-evidence/rollback.sh` để gỡ hẳn code (đã diễn tập trên bản sao).
+
+## 2026-12-13 — Tấn công phân tán 10–100 IP: hệ thống KHÔNG phát hiện được
+
+`scripts/defense-lab.sh demo --clients=N` chia cùng tổng tải (trần 20 thao tác/s) cho N địa chỉ `127.0.x.y`, 1/5 là Chrome,
+tỷ lệ này bằng nhau ở người và bot. Profile standard, 60 giây mỗi pha, mỗi mức chạy một lượt.
+
+| Số IP | Người bị từ chối | Bot bị bắt, Mixed | Bot bị bắt, DDoS | Nhãn AI ở pha DDoS |
+|---|---|---|---|---|
+| 10 | 0/2220 request | 2/5 client | 1/10 client | Normal 13/13 |
+| 25 | 0/2275 | 1/12 | 8/25 | Normal 13/13 |
+| 50 | 0/2270 | 0/25 | 0/50 | Normal 13/13 |
+| 100 | 0/2180 | 0/50 | 0/100 | Normal 13/13 |
+
+- Mọi bot bị bắt đều là `cache_bust`. `poll` và `crawl` lọt hết: dấu hiệu nhịp đều đòi khoảng nghỉ ≤0,6 giây, còn ở đây mỗi bot
+  gửi cách nhau khoảng 0,6 giây (10 IP) đến 6 giây (100 IP).
+- 0 người bị chặn ở bảng này không phải điểm mạnh: luật gần như không kích hoạt.
+- Hai thứ đổi cùng lúc so với demo 3–4 client: số IP và nhịp gửi của từng client. Chưa tách ảnh hưởng của từng yếu tố.
+  Model chỉ học với 3–4 client. Ở chế độ này pha Normal và Flash có cùng tải, nên không dùng nhãn hai pha đó để chấm model.
+- Tấn công lọt làm tăng Pod lên tối đa 5 (C=3). Không request nào lỗi; p95 của người tối đa 4,1 ms; RAM trống thấp nhất 4,2 GB.
+- Chưa chỉnh ngưỡng và chưa train lại. Các lượt này nằm ở `.local-backups/defense-tests`, không vào tập train.
+
+## 2026-12-13 — Auto-scale, tường lửa và Grafana chạy trên K3s
+
+Bản 05/12 bị mất khỏi repo; đã dựng lại quanh `models/dacn2-v6-client`. Model không đổi, không train lại.
+
+Bốn lượt `scripts/defense-lab.sh demo` (C=3 req/s/Pod, 1–5 Pod), chấm bằng ground truth của bộ sinh:
+
+| Lượt | Người bị từ chối | Bot bị từ chối, Mixed | Bot bị từ chối, DDoS | Pod cao nhất |
+|---|---|---|---|---|
+| standard, seed 1, 45 s/pha | 0/813 | 97/170 | 122/356 (2/4 client) | 3 |
+| standard, seed 11, 60 s | 0/1155 | 334/441 | 467/588 | 3 |
+| hard, seed 21, 60 s | 0/1118 | 286/371 | 490/640 | 4 |
+| blind, seed 41, 60 s | 0/985 | **0/337** | 685/849 | 4 |
+| Gộp | 0/4071 | 717/1319 | 1764/2433 | |
+
+- Lượt seed 1 chạy trước khi sửa lỗi JA4 bên dưới, nên bị thiệt. Bot bị bắt: 17/20 client; lần từ chối đầu
+  sau 7,3–11,9 giây. Pod mới Ready sau 3,1–3,6 giây. Sau mỗi lượt backend về 1 Pod, DB test được dọn.
+- Lọt: một `browse_bot` trong Mixed không bị bắt request nào. Không chỉnh ngưỡng theo lượt này.
+- Luật client giữ nguyên ngưỡng chọn trên tập train. Trên holdout (chấm một lần, chưa qua cổng trạng thái tấn công):
+  người bị gắn cờ 19/6257 cửa sổ; `jitter_bot` chỉ bị gắn cờ 11%.
+- Ở lượt hard, model gọi 7/13 cửa sổ Flash Crowd là Mixed; vẫn không người nào bị từ chối vì nhãn cửa sổ
+  không tự chặn ai.
+- Lỗi đã tìm ra và sửa: khi tăng Pod, Chrome kết nối lại và nối tiếp phiên TLS, JA4 đổi (`1516`→`1517`) nên model
+  bỏ qua 15 cửa sổ. Hồ sơ của phiên phòng thủ nay có thêm biến thể này. Nguyên nhân kết nối lại (card mạng
+  của Pod mới) là suy luận từ thời điểm trùng khớp.
+- Thử hỏng: kill -9 controller giữa Mixed → luật hết hạn trong khoảng 60 giây, người vẫn 100% được phục vụ, bot
+  được thả; xoá một Pod khi đang chạy → không request nào lỗi. Pod khác không vào được backend.
+- Một Pod: khoảng 570 req/s với p95 1,5 ms, 829 req/s với p95 12,5 ms, trần khoảng 950 req/s
+  (`scripts/measure-capacity.cjs`, GET /courses, 10 giây mỗi mức). Bộ sinh tối đa 20 thao tác/s nên **C=3 là ngân sách demo**:
+  demo chứng minh cơ chế scale, không chứng minh backend cần thêm Pod ở mức tải này.
+
+Còn mở: client là địa chỉ loopback, nhiều người chung NAT sẽ bị tính là một client; controller không tự khởi động lại;
+chưa thử với người dùng thật.
+
 ## 2026-12-12 — Quyết định: giữ v6-client, dừng thử nghiệm
 
 - Người dùng không dùng stack và không muốn kiểm tra thêm. Model demo vẫn là `models/dacn2-v6-client`.

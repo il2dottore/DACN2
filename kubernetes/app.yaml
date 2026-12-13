@@ -1,0 +1,194 @@
+# DACN2 lab application on single-node K3s (namespace dacn2-app).
+# - backend: NestJS from this repo (backend/dist, mounted read-only), 1..5 replicas
+#   scaled only by scripts/defense-controller.py from admitted RPS.
+# - db-bridge: forwards pod traffic on the node's pod-network gateway (10.42.0.1:15434)
+#   to the team PostgreSQL that is bound to host loopback (127.0.0.1:15433).
+# - NetworkPolicy: Pods cannot reach the backend around the Gateway firewall.
+# Apply with scripts/defense-lab.sh up (also creates the backend-db Secret from .env.team).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dacn2-app
+  labels:
+    app.kubernetes.io/part-of: dacn2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db-bridge
+  namespace: dacn2-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: db-bridge}
+  template:
+    metadata:
+      labels: {app: db-bridge}
+    spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: socat
+          image: alpine/socat:1.8.0.3
+          # Listen only on the pod-network gateway, never on LAN interfaces.
+          args: ["TCP-LISTEN:15434,bind=10.42.0.1,fork,reuseaddr", "TCP:127.0.0.1:15433"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: dacn2-app
+  labels:
+    app.kubernetes.io/part-of: dacn2
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app: dacn2-backend}
+  template:
+    metadata:
+      labels:
+        app: dacn2-backend
+        app.kubernetes.io/part-of: dacn2
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: backend
+          image: node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
+          workingDir: /app
+          command: ["node", "dist/main.js"]
+          ports:
+            - {name: http, containerPort: 3000}
+          env:
+            - {name: NODE_ENV, value: production}
+            - {name: HOST, value: 0.0.0.0}
+            - {name: PORT, value: "3000"}
+            - {name: NODE_OPTIONS, value: --max-old-space-size=160}
+            - {name: DB_HOST, value: 10.42.0.1}
+            - {name: DB_PORT, value: "15434"}
+            - {name: DB_USER, value: dacn2_app}
+            - name: DB_NAME
+              valueFrom: {configMapKeyRef: {name: backend-config, key: DB_NAME}}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: backend-db, key: DB_PASSWORD}}
+          # Plan reference size: 200m CPU / 256Mi per backend Pod.
+          resources:
+            requests: {cpu: 200m, memory: 128Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - {name: code, mountPath: /app, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            timeoutSeconds: 1
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+      volumes:
+        - name: code
+          hostPath: {path: /home/dacn2-target/DACN2/backend, type: Directory}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: dacn2-app
+data:
+  DB_NAME: dacn2_test
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: dacn2-app
+spec:
+  type: ClusterIP
+  selector: {app: dacn2-backend}
+  ports:
+    - {name: http, port: 3000, targetPort: http}
+---
+# Least privilege for the lab controller: read the backend Deployment and change only its scale.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dacn2-scaler
+  namespace: dacn2-app
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dacn2-scaler
+  namespace: dacn2-app
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [backend]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [backend]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dacn2-scaler
+  namespace: dacn2-app
+subjects:
+  - {kind: ServiceAccount, name: dacn2-scaler, namespace: dacn2-app}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dacn2-scaler
+---
+# Cluster firewall: the backend accepts connections only from this node, where the
+# Gateway and kubelet run, and may itself open connections only to the database bridge.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-only-via-gateway
+  namespace: dacn2-app
+spec:
+  podSelector:
+    matchLabels: {app: dacn2-backend}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.42.0.1/32}
+      ports:
+        - {protocol: TCP, port: 3000}
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.42.0.1/32}
+      ports:
+        - {protocol: TCP, port: 15434}

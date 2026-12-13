@@ -4,18 +4,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { performance } = require('node:perf_hooks');
-const { parseOptions, validateSession, seededRandom, clientPlans, nextAction, nextDelay, PROFILES } = require('./lib/traffic-plan.cjs');
+const { parseOptions, validateSession, seededRandom, clientPlans, sourceAddress, PROFILES } = require('./lib/traffic-plan.cjs');
 const { replay, VERSION } = require('./lib/feature-window.cjs');
 const {labelFor}=require('./lib/training-data.cjs');
 const {sourceProxy,nodeClient}=require('./lib/traffic-clients.cjs');
+const {chromeClient,dispatch,newCounts,origin,gateway}=require('./lib/traffic-run.cjs');
+const {calibrate,resumedJa4}=require('./lib/calibration.cjs');
 
 const root = path.resolve(__dirname, '..');
 const base = path.join(root, '.local-backups/traffic');
 const holdoutBase = path.join(root, '.local-backups/model-holdouts/traffic');
+// Firewalled traffic is neither training nor holdout data: refusals change what is observed.
+const defenseBase = path.join(root, '.local-backups/defense-tests/traffic');
+const baseFor = purpose => ({model_holdout: holdoutBase, defense_lab: defenseBase})[purpose] ?? base;
 const lockFile = path.join(base, 'session.lock');
-const origin = 'http://127.0.0.1:5173';
-const gateway = 'https://127.0.0.1:18444';
 let interrupted = false;
 process.on('SIGINT', () => { interrupted = true; });
 process.on('SIGTERM', () => { interrupted = true; });
@@ -36,10 +38,17 @@ function writeJSON(file, value) {
   fs.renameSync(temporary, file);
 }
 
+// Emergency brake: stop before the machine runs out of memory.
+const MIN_AVAILABLE_MB = 1024;
+function availableMB() {
+  try { return Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1]) / 1024; }
+  catch { return Infinity; } // Windows: no such file
+}
+
 function requestStop() {
   const lock = readJSON(lockFile);
   if (!/^traffic-[a-f0-9-]{36}$/.test(lock.id)) throw Error('Invalid generator lock');
-  fs.writeFileSync(path.join(lock.purpose === 'model_holdout' ? holdoutBase : base, lock.id, 'stop.request'), '');
+  fs.writeFileSync(path.join(baseFor(lock.purpose), lock.id, 'stop.request'), '');
   console.log('Generator stop requested; Live remains available.');
 }
 
@@ -103,21 +112,24 @@ async function main() {
   if (!/^\d+$/.test(liveLock.sessionId)) throw Error('Invalid Live lock');
   const liveReport = readJSON(path.join(liveDirectory, 'result.json'));
   validateSession(liveLock, liveReport, await snapshot());
+  // Many-source runs are for the firewall only; datasets keep their 3-4 client design.
+  if (options.clients && !liveReport.defense) throw Error('--clients needs a defence session: scripts/defense-lab.sh start');
+  if (availableMB() < MIN_AVAILABLE_MB) throw Error('Not enough free memory to start');
   const { chromium } = require('../dashboard/node_modules/playwright');
   const id = 'traffic-' + randomUUID();
-  const out = path.join(options.holdout ? holdoutBase : base, id);
-  fs.mkdirSync(base, { recursive: true });
-  if(options.holdout) fs.mkdirSync(holdoutBase, {recursive:true});
+  const purpose = liveReport.defense ? 'defense_lab' : options.holdout ? 'model_holdout' : null;
+  const out = path.join(baseFor(purpose), id);
+  for (const directory of [base, baseFor(purpose)]) fs.mkdirSync(directory, { recursive: true });
   const lockFd = fs.openSync(lockFile, 'wx');
-  fs.writeSync(lockFd, JSON.stringify({ id, pid: process.pid, ...(options.holdout ? {purpose:'model_holdout'} : {}) }));
+  fs.writeSync(lockFd, JSON.stringify({ id, pid: process.pid, ...(purpose ? {purpose} : {}) }));
   fs.closeSync(lockFd);
   fs.mkdirSync(out);
   const records = [];
   const clients = [];
   const rng = seededRandom(options.seed);
   let browser, profiles, environment, state = 'starting', failure = null;
-  let startedAt, endedAt, skipped = 0;
-  const dispatchCounts = {offered: 0, started: 0, all_clients_busy: 0, no_client_ready: 0};
+  let startedAt, endedAt;
+  const dispatchCounts = newCounts();
   const manifest = {
     id, options, generator_version: version, source_gateway_session_id: liveLock.sessionId,
     split_group_id: liveLock.sessionId,
@@ -148,7 +160,9 @@ async function main() {
         const ids = (settings.ids || '').split(',');
         if (!ids.length || ids.some(value => !/^[1-9][0-9]*$/.test(value))) throw Error('Invalid fixture IDs');
         const {engine} = plan;
-        const localAddress='127.0.0.'+(10+(options.seed*4+clients.length)%128);
+        if(interrupted||availableMB()<MIN_AVAILABLE_MB)throw Error('Stopped while opening clients');
+        // A crowd gets its own /24 per seed, so no phase reuses an address blocked in another.
+        const localAddress=sourceAddress(options,clients.length);
         const client={...plan,settings,courseIds:ids,busy:false,next:0,actions:0};
         clients.push(client);
         if(engine==='node') {
@@ -156,113 +170,32 @@ async function main() {
           client.send=transport.send; client.close=transport.close;
         } else {
           const proxy=await sourceProxy(localAddress); client.close=()=>proxy.close();
-          const context=await browser.newContext({proxy:{server:proxy.url,bypass:'<-loopback>'}});
-          const page=await context.newPage();
-          // Minimal controlled browser harness: no unrelated React requests/SSE.
-          await page.route(origin+'/generator-client',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>DACN2 traffic client</title>'}));
-          await page.goto(origin+'/generator-client',{waitUntil:'domcontentloaded',timeout:10000});
-          client.send=(route,body)=>page.evaluate(async({target,token,body})=>{
-            const response=await fetch(target,{method:body?'POST':'GET',headers:{'X-DACN2-Session':token,...(body?{'Content-Type':'application/json'}:{})},
-              body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(4000),cache:'no-store',credentials:'omit',redirect:'error'});
-            await response.arrayBuffer();
-            return {status:response.status,request_id:response.headers.get('X-Request-ID'),connection_id:response.headers.get('X-DACN2-Connection-ID'),protocol:response.headers.get('X-DACN2-Protocol')};
-          },{target:gateway+route,token:settings.token,body});
+          client.send=await chromeClient(browser,proxy.url,settings.token);
         }
         // Send the first HEADERS promptly: the bounded fingerprint observer has
         // a 2-second deadline and must not wait for other browsers to start.
         calibration.push({client,result:await client.send('/courses')});
     }
-    // Calibrate known installed client stacks BEFORE the scenario starts. Expected
-    // families come from the controlled transport, never from an attack's UA.
-    let baseline=[];
-    const calibrationDeadline=performance.now()+2000;
-    while(performance.now()<calibrationDeadline) {
-      baseline=fs.readFileSync(path.join(liveDirectory,'dataset/events.jsonl'),'utf8').split('\n').filter(Boolean).map(JSON.parse);
-      if(calibration.every(({result})=>baseline.some(e=>e.event==='gateway_request'&&e.request_id===result.request_id)))break;
-      await delay(50);
-    }
-    const entries=[];
-    for(const {client,result} of calibration) {
-      const request=baseline.find(e=>e.event==='gateway_request'&&e.request_id===result.request_id);
-      const tls=baseline.find(e=>e.event==='gateway_tls'&&e.connection_id===request?.connection_id);
-      const h2=baseline.find(e=>e.event==='gateway_h2'&&e.connection_id===request?.connection_id);
-      if(!tls?.ja4||!h2?.akamai?.md5)throw Error(`Client ${client.engine} calibration missing ${!request?'request':!tls?'TLS':h2?.akamai_reason??h2?.reason??'H2'} (status ${result.status})`);
-      const key=tls.ja4+'|'+h2.akamai.md5;
-      let entry=entries.find(e=>e.key===key);
-      if(!entry){entry={key,ja4:tls.ja4,akamai_md5:h2.akamai.md5,ua_families:[]};entries.push(entry);}
-      const family=client.engine==='node'?'node':'chromium';
-      if(!entry.ua_families.includes(family))entry.ua_families.push(family);
-    }
-    profiles={version:'controlled-clients-v2',kind:'pre_scenario_controlled_calibration',calibrated_at:new Date().toISOString(),
-      engines:{node:process.versions.node,chrome:browser?.version()??null},entries:entries.map(({key,...entry})=>entry)};
+    profiles=await calibrate({liveDirectory,defense:liveReport.defense,
+      calibration:calibration.map(({client,result})=>({engine:client.engine,status:result.status,request_id:result.request_id})),
+      engines:{node:process.versions.node,chrome:browser?.version()??null}});
     validateSession(liveLock, liveReport, await snapshot());
     startedAt = new Date().toISOString();
     state = 'running';
     writeJSON(path.join(out, 'manifest.json'), { ...manifest, state, started_at: startedAt });
-    const deadline = performance.now() + options.seconds * 1000;
-    const inFlight = new Set();
-    let cursor = 0;
     monitor = setInterval(() => {
       if (fs.existsSync(path.join(out, 'stop.request'))) interrupted = true;
+      if (availableMB() < MIN_AVAILABLE_MB) { interrupted = true; failure ??= 'Stopped: less than 1 GB of memory available'; }
       try {
         if (readJSON(path.join(root, '.local-backups/ui-live/session.lock')).sessionId !== liveLock.sessionId) interrupted = true;
       } catch { interrupted = true; }
     }, 250);
-    async function act(client) {
-      client.busy = true;
-      const action = client.actions++;
-      const {route, registration, spoof} = nextAction(client, client.courseIds, rng);
-      const started = new Date().toISOString();
-      let result;
-      try {
-        result = await client.send(route,registration?{studentCode:'G_'+id.slice(-8)+'_'+client.id+'_'+action}:undefined,
-          spoof);
-      } catch (error) {
-        result = { status: null, request_id: null, error: 'request_failed_or_timeout',
-          error_detail: String(error.message).replace(/[a-f0-9]{64}/gi,'[redacted]').slice(0,500) };
-      }
-      const record = { generator_session_id: id, client_id: client.id,engine:client.engine,
-        behavior_version: version, behavior: client.behavior,
-        ground_truth: client.role === 'human' ? 'legitimate' : 'attack',
-        started_at: started, completed_at: new Date().toISOString(),
-        method: registration ? 'POST' : 'GET',
-        route: registration ? '/courses/:id/registrations' : route.split('?')[0], ...result };
-      records.push(record);
-      fs.appendFileSync(path.join(out, 'ground-truth.jsonl'), JSON.stringify(record) + '\n');
-      client.busy = false;
-      client.next = performance.now() + nextDelay(client, rng);
-    }
-    // Jittered dispatch spacing stays >=50ms, with no catch-up queue.
-    while (!interrupted && performance.now() < deadline) {
-      const tick = performance.now();
-      dispatchCounts.offered++;
-      let client;
-      for (let offset = 0; offset < clients.length; offset++) {
-        const index = (cursor + offset) % clients.length;
-        if (!clients[index].busy && clients[index].next <= tick) {
-          client = clients[index];
-          cursor = (index + 1) % clients.length;
-          break;
-        }
-      }
-      if (client) {
-        dispatchCounts.started++;
-        const task = act(client);
-        inFlight.add(task);
-        task.then(() => inFlight.delete(task), () => {
-          inFlight.delete(task);
-          failure = 'Ground-truth recording failed';
-          interrupted = true;
-        });
-      } else {
-        skipped++;
-        if (clients.every(candidate => candidate.busy)) dispatchCounts.all_clients_busy++;
-        else dispatchCounts.no_client_ready++;
-      }
-      const interval = Math.max(50, 1000 / options.rps * (.5 + rng()));
-      await delay(Math.ceil(Math.max(1, interval - (performance.now() - tick))));
-    }
-    await Promise.all(inFlight);
+    const recorded = await dispatch({ clients, options, rng, id, version, counts: dispatchCounts, stopped: () => interrupted,
+      record: row => {
+        records.push(row);
+        fs.appendFileSync(path.join(out, 'ground-truth.jsonl'), JSON.stringify(row) + '\n');
+      } });
+    if (!recorded) failure = 'Ground-truth recording failed';
     endedAt = new Date().toISOString();
     state = failure ? 'failed' : interrupted ? 'interrupted' : 'completed';
   } catch (error) {
@@ -292,7 +225,7 @@ async function main() {
       }
     }
     writeJSON(path.join(out, 'manifest.json'), { ...manifest, state, failure,
-      started_at: startedAt || null, ended_at: endedAt, skipped_dispatches: skipped,
+      started_at: startedAt || null, ended_at: endedAt, skipped_dispatches: dispatchCounts.all_clients_busy + dispatchCounts.no_client_ready,
       dispatch_counts: dispatchCounts,
       scheduler: 'bounded_offered_ticks_drop_when_unavailable',
       requests: records.length, errors: records.filter(row => row.status === null).length,
@@ -308,4 +241,4 @@ if (require.main === module) main().catch(error => {
   console.error(error.code === 'EEXIST' ? 'A generator is already running. Use: node scripts/generate-traffic.cjs stop' : error.message);
   process.exitCode = 1;
 });
-module.exports = { exportDataset };
+module.exports = { exportDataset, resumedJa4 };

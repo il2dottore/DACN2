@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DACN2 – Phát traffic</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f3f2ec, #171c19); --card: light-dark(#fff, #202723); --text: light-dark(#26362e, #e5eae3);
+  --muted: light-dark(#5c6b62, #9eaca3); --line: light-dark(#dcdfd6, #36403a); --green: light-dark(#2f6149, #7fc3a0);
+  --on-green: light-dark(#fff, #14201a); --soft: light-dark(#e6efe8, #26382f); --red: light-dark(#a8382c, #f0978b); --amber: light-dark(#805215, #e6bd77); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 'Segoe UI', system-ui, sans-serif; }
+main { max-width: 1120px; margin: auto; padding: 20px; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+h1 { font-size: 21px; margin: 0; flex: 1 1 auto; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+a { color: var(--green); }
+.muted, small { color: var(--muted); }
+#lab::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--red); }
+#lab.on::before { background: var(--green); }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { padding: 0; font-weight: 600; margin-bottom: 10px; }
+.cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
+.cards label { border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; display: block; }
+.cards label:has(:checked) { border-color: var(--green); background: var(--soft); box-shadow: inset 0 0 0 1px var(--green); }
+.cards label:has(:focus-visible) { outline: 3px solid var(--green); outline-offset: 2px; }
+.cards input { position: absolute; opacity: 0; }
+.cards b, .cards small { display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; margin-top: 16px; }
+.row label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input, select, button { font: inherit; }
+.row input, .row select { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.row input { width: 110px; }
+button { padding: 9px 20px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+button.primary { background: var(--green); border-color: var(--green); color: var(--on-green); font-weight: 600; }
+button.stop { border-color: var(--red); color: var(--red); font-weight: 600; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+:is(button, input, select, a):focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.push { margin-left: auto; display: flex; gap: 10px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.stats div { border-left: 3px solid var(--line); padding-left: 12px; }
+.stats strong { display: block; font-size: 21px; font-variant-numeric: tabular-nums; }
+progress { width: 100%; height: 8px; accent-color: var(--green); margin: 4px 0 12px; }
+.scroll { overflow: auto; max-height: 420px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+.bad { color: var(--red); font-weight: 600; } .good { color: var(--green); font-weight: 600; } .warn { color: var(--amber); }
+p { margin: 0; } #message:not(:empty) { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DACN2 – Phát traffic vào lab</h1>
+    <span id="lab" role="status">Đang kết nối…</span>
+    <a href="http://127.0.0.1:3300" target="_blank" rel="noreferrer">Grafana</a>
+    <a href="http://127.0.0.1:5173/dashboard" target="_blank" rel="noreferrer">Dashboard</a>
+  </header>
+
+  <section>
+    <form id="form">
+      <fieldset>
+        <legend>Chọn kịch bản</legend>
+        <div class="cards">
+          <label><input type="radio" name="scenario" value="Normal" checked><b>Normal</b><small>Ít người, đăng ký bình thường</small></label>
+          <label><input type="radio" name="scenario" value="Flash_Crowd"><b>Flash Crowd</b><small>Đông người thật cùng đăng ký</small></label>
+          <label><input type="radio" name="scenario" value="Mixed_Traffic"><b>Mixed</b><small>Bot trà trộn với người</small></label>
+          <label><input type="radio" name="scenario" value="Pure_L7_DDoS"><b>L7 DDoS</b><small>Chỉ có bot</small></label>
+          <label><input type="radio" name="scenario" value="all"><b>Cả 4 kịch bản</b><small>Chạy lần lượt từ Normal đến DDoS</small></label>
+        </div>
+      </fieldset>
+      <div class="row">
+        <label>Giây mỗi kịch bản<input name="seconds" type="number" min="20" max="300" value="60" required></label>
+        <label>Seed<input name="seed" type="number" min="1" max="2000000000" value="11" required></label>
+        <label>Loại bot<select name="profile">
+          <option value="standard">Cơ bản</option><option value="hard">Bắt chước người</option><option value="blind">Chưa từng học</option></select></label>
+        <div class="push">
+          <button type="button" class="stop" id="stop" disabled>Dừng</button>
+          <button class="primary" id="start" disabled>Chạy</button>
+        </div>
+      </div>
+      <p class="muted">Mỗi lượt dùng 3–4 IP, đúng điều kiện mô hình đã học.</p>
+      <p id="message" class="warn" role="alert"></p>
+    </form>
+  </section>
+
+  <section>
+    <h2>Hệ thống phòng thủ đang thấy gì</h2>
+    <div class="stats">
+      <div><small>Nhãn AI</small><strong id="ai">–</strong></div>
+      <div><small>Pod sẵn sàng</small><strong id="pods">–</strong></div>
+      <div><small>Request/giây</small><strong id="rps">–</strong></div>
+      <div><small>Client bị giới hạn hoặc chặn</small><strong id="rules">–</strong></div>
+    </div>
+  </section>
+
+  <section id="run" hidden>
+    <h2 id="run-title"></h2>
+    <progress id="progress" max="1" value="0" aria-label="Tiến độ kịch bản"></progress>
+    <div class="scroll"><table>
+      <thead><tr><th>Client</th><th>Vai trò thật</th><th>Hành vi</th><th>Công cụ</th><th>IP</th><th>Đã gửi</th><th>Bị từ chối</th><th>Tường lửa</th></tr></thead>
+      <tbody id="clients"></tbody></table></div>
+  </section>
+
+  <section>
+    <h2>Kết quả</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Kịch bản</th><th>Seed</th><th>Người bị từ chối</th><th>Bot bị từ chối</th><th>Bot bị bắt</th><th>Chặn lần đầu</th><th>Pod cao nhất</th><th>Nhãn AI nhiều nhất</th><th>Trạng thái</th></tr></thead>
+      <tbody id="results"></tbody></table></div>
+    <div class="row"><small>“Người” và “bot” là vai trò thật do ứng dụng gán. Máy lab không dùng thông tin này để phân loại hay chặn.</small>
+      <div class="push"><button type="button" id="clear">Xoá bảng</button></div></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = { Normal: 'Normal', Flash_Crowd: 'Flash Crowd', Mixed_Traffic: 'Mixed', Pure_L7_DDoS: 'L7 DDoS', idle: 'Không có traffic', unclassified: 'Chưa phân loại', unknown: 'Không rõ' };
+const PHASES = { opening: 'đang mở client', running: 'đang phát', scoring: 'đang chấm kết quả' };
+const BEHAVIORS = { registration_journey: 'Đăng ký khoá học', refresh_waiter: 'Chờ và tải lại', browse_compare: 'Xem, so sánh', poll: 'Gọi lặp một trang',
+  cache_bust: 'Vượt cache', crawl: 'Quét trang', journey_bot: 'Giả hành trình', paced_bot: 'Giả nhịp nghỉ', browse_bot: 'Giả xem trang' };
+let shownError = '';
+
+// Every cell goes through textContent, so lab data is never parsed as HTML.
+function fill(body, rows, empty) {
+  if (!rows.length) rows = [[{ text: empty, cls: 'muted', span: 9 }]];
+  body.replaceChildren(...rows.map(cells => {
+    const tr = document.createElement('tr');
+    for (const cell of cells) {
+      const td = document.createElement('td'), value = typeof cell === 'object' && cell ? cell : { text: cell };
+      td.textContent = value.text ?? '–';
+      if (value.cls) td.className = value.cls;
+      if (value.span) td.colSpan = value.span;
+      tr.append(td);
+    }
+    return tr;
+  }));
+}
+const share = side => side.requests ? `${side.refused}/${side.requests} (${Math.round(100 * side.refused / side.requests)}%)` : '–';
+
+function render(state) {
+  const { lab, running } = state;
+  $('lab').className = lab.connected ? 'on' : '';
+  $('lab').textContent = lab.connected ? 'Đã nối máy lab' : 'Chưa nối máy lab';
+  const d = lab.connected ? lab.decision : null;
+  $('ai').textContent = d ? NAMES[d.state] ?? d.state : '–';
+  $('pods').textContent = d?.replicas ? d.replicas.ready : '–';
+  $('rps').textContent = d ? d.rps.total : '–';
+  $('rules').textContent = d ? d.rules.length : '–';
+  $('start').disabled = !lab.connected || Boolean(running);
+  $('stop').disabled = !running;
+  $('message').textContent = shownError || (!lab.connected && lab.error) || state.notice || '';
+
+  $('run').hidden = !running;
+  if (running) {
+    const seconds = running.options?.seconds ?? 1;
+    const elapsed = running.phase === 'scoring' ? seconds : running.started_at ? Math.min(seconds, (state.now - running.started_at) / 1000) : 0;
+    $('run-title').textContent = `${NAMES[running.scenario]}: ${PHASES[running.phase]}` +
+      (running.phase === 'running' ? `, ${Math.floor(elapsed)}/${seconds} giây` : '') + (state.queue.length ? ` · còn ${state.queue.length} kịch bản` : '');
+    $('progress').value = elapsed / seconds;
+    const rules = new Map((d?.rules ?? []).map(rule => [rule.ip, rule.action]));
+    fill($('clients'), running.clients.map(c => {
+      const action = rules.get(c.address);
+      return [c.id, c.role === 'bot' ? 'Bot' : 'Người', BEHAVIORS[c.behavior] ?? c.behavior, c.engine === 'node' ? 'Node.js' : 'Chrome', c.address, c.sent, c.refused,
+        action ? { text: action === 'block' ? 'Chặn' : 'Giới hạn', cls: c.role === 'bot' ? 'good' : 'bad' } : '–'];
+    }), 'Đang mở client…');
+  }
+  fill($('results'), state.results.map(r => {
+    const s = r.summary, top = s && Object.entries(s.states).sort((a, b) => b[1] - a[1])[0];
+    const status = { completed: 'Xong', interrupted: { text: 'Đã dừng', cls: 'warn' }, failed: { text: 'Lỗi: ' + r.failure, cls: 'bad' } }[r.state];
+    return [NAMES[r.options.scenario], r.options.seed, s ? { text: share(s.human), cls: s.human.refused ? 'bad' : '' } : null, s && share(s.bot),
+      s?.bot.clients ? `${s.bot.clients_refused}/${s.bot.clients} client` : null, s?.bot.first_refusal_s == null ? null : s.bot.first_refusal_s.toFixed(1) + ' giây',
+      s?.max_ready_pods, top ? `${NAMES[top[0]] ?? top[0]} (${top[1]}/${Object.values(s.states).reduce((a, b) => a + b)})` : null, status];
+  }), 'Chưa chạy kịch bản nào.');
+}
+
+async function post(route, body = {}) {
+  const response = await fetch(route, { method: 'POST', headers: { 'X-DACN2-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  shownError = response.ok ? '' : (await response.json()).error;
+  await refresh();
+}
+async function refresh() {
+  try { render(await (await fetch('/api/state')).json()); }
+  catch { $('lab').className = ''; $('lab').textContent = 'Ứng dụng đã tắt'; $('start').disabled = $('stop').disabled = true; }
+}
+$('form').addEventListener('submit', event => { event.preventDefault(); void post('/api/start', Object.fromEntries(new FormData(event.target))); });
+$('stop').addEventListener('click', () => post('/api/stop'));
+$('clear').addEventListener('click', () => post('/api/clear'));
+void refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

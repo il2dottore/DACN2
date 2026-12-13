@@ -2,30 +2,35 @@
 const http=require('node:http');
 const http2=require('node:http2');
 const net=require('node:net');
+const tls=require('node:tls');
 const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 
+// Joins an accepted CONNECT to the Gateway, leaving from localAddress.
+function tunnel({client,head,localAddress,gatewayPort,sockets}) {
+  const upstream=net.connect({host:'127.0.0.1',port:gatewayPort,localAddress});
+  for(const socket of [client,upstream]) {
+    sockets.add(socket); socket.setTimeout(10000,()=>socket.destroy());
+    socket.on('error',()=>{client.destroy();upstream.destroy();});
+    socket.on('close',()=>{sockets.delete(socket);client.destroy();upstream.destroy();});
+  }
+  upstream.once('connect',()=>{
+    client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    if(head.length) upstream.write(head);
+    client.pipe(upstream); upstream.pipe(client);
+  });
+}
 // A restricted byte tunnel: Chrome still performs TLS directly with Gateway.
 // Each tunnel binds a real loopback source address, never an identity header.
 async function sourceProxy(localAddress, gatewayPort=18444) {
-  if(!/^127\.0\.0\.(\d+)$/.test(localAddress)||Number(localAddress.split('.').pop())<2||Number(localAddress.split('.').pop())>254) throw Error('Loopback source alias required');
+  if(!/^127\.0\.\d{1,3}\.\d{1,3}$/.test(localAddress)||Number(localAddress.split('.').pop())<2||Number(localAddress.split('.').pop())>254) throw Error('Loopback source alias required');
   const sockets=new Set();
   const server=http.createServer((req,res)=>{res.writeHead(403);res.end();});
   server.on('connect',(req,client,head)=>{
     // A refused or half-open tunnel may be reset by Chrome; that must not end the capture.
     client.on('error',()=>client.destroy());
     if(req.url!==`127.0.0.1:${gatewayPort}`||sockets.size>=16) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
-    const upstream=net.connect({host:'127.0.0.1',port:gatewayPort,localAddress});
-    for(const socket of [client,upstream]) {
-      sockets.add(socket); socket.setTimeout(10000,()=>socket.destroy());
-      socket.on('error',()=>{client.destroy();upstream.destroy();});
-      socket.on('close',()=>{sockets.delete(socket);client.destroy();upstream.destroy();});
-    }
-    upstream.once('connect',()=>{
-      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      if(head.length) upstream.write(head);
-      client.pipe(upstream); upstream.pipe(client);
-    });
+    tunnel({client,head,localAddress,gatewayPort,sockets});
   });
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   return {url:`http://127.0.0.1:${server.address().port}`,close:async()=>{
@@ -33,14 +38,22 @@ async function sourceProxy(localAddress, gatewayPort=18444) {
     await new Promise(resolve=>server.close(resolve));
   }};
 }
-async function nodeClient({localAddress,ca,token}) {
-  const session=http2.connect('https://127.0.0.1:18444',{ca,servername:'localhost',localAddress});
-  session.on('error',()=>{});
-  const timeout=setTimeout(()=>session.destroy(Error('Connect timeout')),4000);
-  try {await once(session,'connect');} finally {clearTimeout(timeout);}
-  session.setLocalWindowSize(16*1024*1024);
-  await delay(20);
-  return {close:()=>session.destroy(),send:(route,body,spoof=false)=>new Promise((resolve,reject)=>{
+// `dial` supplies an already connected socket when the Gateway is reached through a relay.
+async function nodeClient({localAddress,ca,token,dial}) {
+  let session;
+  async function connect() {
+    const socket=await dial?.();
+    session=http2.connect('https://127.0.0.1:18444',socket
+      ?{createConnection:()=>tls.connect({socket,ca,servername:'localhost',ALPNProtocols:['h2']})}
+      :{ca,servername:'localhost',localAddress});
+    session.on('error',()=>{});
+    const timeout=setTimeout(()=>session.destroy(Error('Connect timeout')),4000);
+    try {await once(session,'connect');} finally {clearTimeout(timeout);}
+    session.setLocalWindowSize(16*1024*1024);
+    await delay(20);
+  }
+  await connect();
+  const send=(route,body,spoof)=>new Promise((resolve,reject)=>{
     const headers={':method':body?'POST':'GET',':path':route,origin:'http://127.0.0.1:5173',
       'x-dacn2-session':token,'user-agent':spoof?'Mozilla/5.0 Chrome/157.0.0.0 Safari/537.36':`DACN2-Node/${process.versions.node}`,
       ...(body?{'content-type':'application/json'}:{})};
@@ -56,6 +69,11 @@ async function nodeClient({localAddress,ca,token}) {
         connection_id:response['x-dacn2-connection-id'],protocol:response['x-dacn2-protocol']});
     });
     request.end(body?JSON.stringify(body):undefined);
-  })};
+  });
+  return {close:()=>session.destroy(),send:async(route,body,spoof=false)=>{
+    // The Gateway closes connections idle for 30 s; a slow client simply opens a new one.
+    if(session.closed||session.destroyed) await connect();
+    return send(route,body,spoof);
+  }};
 }
-module.exports={sourceProxy,nodeClient};
+module.exports={sourceProxy,nodeClient,tunnel};

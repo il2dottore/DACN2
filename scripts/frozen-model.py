@@ -74,6 +74,20 @@ def check(folder):
             "model_sha256": hashlib.sha256((folder / "model.ubj").read_bytes()).hexdigest()}, model
 
 
+def window_vector(row, coverage, order):
+    """Model input for one complete, fully observed window; raises when it must be skipped."""
+    vector = [float(row[name]) for name in order]
+    if (row["window_status"] != "complete" or not all(map(isfinite, vector)) or
+            any(vector[order.index(key)] < 0 for key in order if key != "l_markov") or
+            vector[order.index("l_markov")] > 0 or
+            any(vector[order.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static")) or
+            coverage.get("requests", 0) < 2 or coverage.get("h2_capture_errors") != 0 or
+            coverage.get("h2_streams", 0) <= 0 or
+            any(coverage.get(key) != coverage["requests"] for key in ("ip", "query", "static", "grease", "m_cross"))):
+        raise ValueError("partial/missing/invalid capture")
+    return vector
+
+
 def score(windows):
     observed = [row for row in windows if row["expected"] in LABELS and row["predicted"] in LABELS]
     if not observed:
@@ -109,16 +123,7 @@ def phase(model_directory, directory, truth_file):
             raise ValueError("Window CSV is missing required features")
         for i, row in enumerate(rows):
             try:
-                vector = [float(row[name]) for name in order]
-                coverage = json.loads(row["coverage"])
-                if (row["window_status"] != "complete" or not all(map(isfinite, vector)) or
-                        any(vector[order.index(key)] < 0 for key in order if key != "l_markov") or
-                        vector[order.index("l_markov")] > 0 or
-                        any(vector[order.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static")) or
-                        coverage.get("requests", 0) < 2 or coverage.get("h2_capture_errors") != 0 or
-                        coverage.get("h2_streams", 0) <= 0 or
-                        any(coverage.get(key) != coverage["requests"] for key in ("ip", "query", "static", "grease", "m_cross"))):
-                    raise ValueError("partial/missing/invalid capture")
+                vector = window_vector(row, json.loads(row["coverage"]), order)
             except (ValueError, TypeError, KeyError) as error:
                 skipped.append({"window_start": row.get("window_start"), "reason": str(error)[:100]})
                 continue
