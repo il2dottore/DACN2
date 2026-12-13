@@ -1,5 +1,8 @@
 # Current milestone
 
+2026-12-13: merged into local `main` (not pushed); run/demo guide is USAGE.md. Open: Chrome `Failed to fetch` a few seconds after a scale-up
+can end a demo phase early (rerun it).
+
 2026-12-13 traffic-app: GUI on the Windows host drives the lab through an SSH tunnel and relay. Tunnel and calibration work from Windows.
 L7 DDoS measured from Windows; GUI fixed at 3-4 addresses and no RAM check, by user request. Open: full Normal/Flash/Mixed runs from Windows. See docs/PROGRESS.md.
 

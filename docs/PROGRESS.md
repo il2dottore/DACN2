@@ -1,5 +1,13 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-13 — Gộp vào main, USAGE.md, đo đối chứng tấn công phân tán
+
+- Nhánh `feature/defense-autoscale-monitoring` đã gộp vào `main` trên máy (chưa push). Hướng dẫn chạy và demo: `USAGE.md`.
+- Đối chứng cùng seed 5001, 50 IP, 120 giây, KHÔNG bật `--crowd-evidence`: bot bị bắt 0/25 (Mixed) và 0/50 (DDoS), người 0/4595 request bị từ chối.
+  Lượt đã bật (mục bên dưới): 24/25 và 48/50. Mỗi cấu hình một lượt.
+- `demo` mặc định (seed 1): người 0/1077 request bị từ chối; bot bị bắt 1/1 (Mixed), 2/4 (DDoS); tối đa 3 Pod, về lại 1 Pod.
+- Còn mở: một lượt DDoS phát tay (seed 8802) dừng vì `Failed to fetch` 2,3 giây sau khi tăng 3→5 Pod, cùng lỗi Chrome đã ghi bên dưới.
+
 ## 2026-12-13 — Ứng dụng phát traffic trên máy host (`traffic-app/`)
 
 - GUI chọn 4 kịch bản hoặc cả bốn, số giây, seed, loại bot. Chrome/Node chạy trên máy host, đi qua SSH tunnel và relay để giữ IP riêng từng client.

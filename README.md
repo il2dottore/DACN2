@@ -1,5 +1,7 @@
 # DACN2 — L7 cyber-defense lab
 
+**Cách chạy và demo từng bước: [USAGE.md](USAGE.md).**
+
 ## Auto-scale, tường lửa và Grafana (K3s)
 
 ```bash
