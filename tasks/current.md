@@ -1,3 +1,5 @@
+2026-12-16 (latest): models/dacn2-v8-12f is the official model (user decision), merged into local `main`, not pushed.
+
 2026-12-16: demo model is models/dacn2-v8-12f (12 selected features, branch `feature/model-12f`), by user decision although it
 missed the preset legitimate FPR limit (2.78% vs 2%; v6-client 2.08% on the same captures). See docs/PROGRESS.md.
 

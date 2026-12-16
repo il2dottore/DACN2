@@ -1,5 +1,9 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-16 — dacn2-v8-12f là model chính thức
+
+- Người dùng quyết định. Gộp `feature/model-12f` vào `main` (cục bộ, chưa push). `models/dacn2-v6-client` giữ để quay lại.
+
 ## 2026-12-16 — Đo lại dacn2-v8-12f trên 12 phiên mới
 
 - Seed 790001–790004 standard, 790011–790014 hard, 790021–790024 blind; 575 cửa sổ. v8-12f: accuracy 95,65%,
