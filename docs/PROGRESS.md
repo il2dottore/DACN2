@@ -1,5 +1,13 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-16 — Đo lại dacn2-v8-12f trên 12 phiên mới
+
+- Seed 790001–790004 standard, 790011–790014 hard, 790021–790024 blind; 575 cửa sổ. v8-12f: accuracy 95,65%,
+  recall 92,36%, FPR 0,70%, Mixed 84,03%. v6-client cùng capture: 94,61% / 89,93% / 0,70% / 79,86%.
+- Gộp với đợt 78xxxx (24 phiên, 1.151 cửa sổ): v8-12f 93,92% / 91,67% / 1,74% / 83,68%;
+  v6-client 93,40% / 89,76% / 1,39% / 79,51%.
+- Chỉ là lab cùng bộ sinh; không đổi kết luận "trượt ngưỡng FPR" của đợt trước. Evidence: `.local-backups/f12/remeasure/`.
+
 ## 2026-12-16 — Chuyển demo sang dacn2-v8-12f (quyết định của người dùng)
 
 - Người dùng chấp nhận model 12 feature dù trượt ngưỡng FPR đặt trước (2,78% so với 2%; v6-client 2,08%).
