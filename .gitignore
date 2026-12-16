@@ -33,3 +33,4 @@ __pycache__/
 # Local database backups; never commit database contents.
 /.local-backups/
 /.local-backups.rar
+.ssh-credentials

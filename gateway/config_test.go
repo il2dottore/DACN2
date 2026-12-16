@@ -105,3 +105,27 @@ func TestGatewayComposeTeamConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayLabLANListener(t *testing.T) {
+	read := func(mode, lan string) (gatewayConfig, error) {
+		values := map[string]string{"DACN2_NETWORK_MODE": mode, "DACN2_LAB_LAN_ADDR": lan,
+			"DACN2_LISTEN_ADDR": "127.0.0.1:18444", "DACN2_UPSTREAM_URL": "http://10.43.0.20:3000"}
+		return readGatewayConfig(func(key string) string { return values[key] })
+	}
+	cfg, err := read("k3s-lab", "192.168.145.10:18444")
+	if err != nil || cfg.labLAN != "192.168.145.10:18444" || cfg.listen != "127.0.0.1:18444" {
+		t.Fatalf("lab LAN listener: %#v %v", cfg, err)
+	}
+	if cfg, err := read("k3s-lab", ""); err != nil || cfg.labLAN != "" {
+		t.Fatalf("LAN listener must be opt-in: %#v %v", cfg, err)
+	}
+	for _, lan := range []string{"0.0.0.0:18444", ":18444", "[::]:18444", "127.0.0.1:18444", "8.8.8.8:18444",
+		"169.254.1.1:18444", "[fd00::1]:18444", "192.168.145.10", "192.168.145.10:0", "localhost:18444"} {
+		if _, err := read("k3s-lab", lan); err == nil {
+			t.Fatalf("accepted unsafe LAN listener %s", lan)
+		}
+	}
+	if _, err := read("", "192.168.145.10:18444"); err == nil {
+		t.Fatal("LAN listener must need k3s-lab mode")
+	}
+}

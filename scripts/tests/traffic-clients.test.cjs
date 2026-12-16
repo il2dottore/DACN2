@@ -30,3 +30,22 @@ test('a refused tunnel reset by the browser does not crash the running capture',
     }
   } finally {await proxy.close();}
 });
+test('LAN mode only leaves from an address of the lab prefix and only towards the LAN Gateway',async()=>{
+  // 127.0.0.x stands in for the lab LAN so the test needs no alias addresses.
+  const lan={host:'127.0.0.1',prefix:'127.0.0.'};
+  const target=net.createServer(socket=>{assert.equal(socket.remoteAddress,'127.0.0.31');socket.pipe(socket);});
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  await assert.rejects(sourceProxy('127.0.0.1',target.address().port,lan),/Lab LAN source alias/);
+  await assert.rejects(sourceProxy('10.0.0.31',target.address().port,lan),/Lab LAN source alias/);
+  await assert.rejects(sourceProxy('127.0.1.31',target.address().port,lan),/Lab LAN source alias/);
+  const proxy=await sourceProxy('127.0.0.31',target.address().port,lan),port=Number(new URL(proxy.url).port);
+  try {
+    const socket=net.connect(port,'127.0.0.1');await once(socket,'connect');
+    socket.write(`CONNECT 127.0.0.1:${target.address().port} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    assert.match((await once(socket,'data'))[0].toString(),/200 Connection/);
+    socket.write('abc');assert.equal((await once(socket,'data'))[0].toString(),'abc');socket.destroy();
+    const denied=net.connect(port,'127.0.0.1');await once(denied,'connect');
+    denied.write(`CONNECT 192.168.1.1:${target.address().port} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    assert.match((await once(denied,'data'))[0].toString(),/403/);denied.destroy();
+  } finally {await proxy.close();await new Promise(resolve=>target.close(resolve));}
+});

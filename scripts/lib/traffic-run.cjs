@@ -9,7 +9,7 @@ const origin = 'http://127.0.0.1:5173';
 const gateway = 'https://127.0.0.1:18444';
 
 // One isolated Chrome context whose traffic leaves through its own proxy.
-async function chromeClient(browser, proxyUrl, token) {
+async function chromeClient(browser, proxyUrl, token, target = gateway) {
   const context=await browser.newContext({proxy:{server:proxyUrl,bypass:'<-loopback>'}});
   const page=await context.newPage();
   // Minimal controlled browser harness: no unrelated React requests/SSE.
@@ -20,7 +20,7 @@ async function chromeClient(browser, proxyUrl, token) {
       body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(4000),cache:'no-store',credentials:'omit',redirect:'error'});
     await response.arrayBuffer();
     return {status:response.status,request_id:response.headers.get('X-Request-ID'),connection_id:response.headers.get('X-DACN2-Connection-ID'),protocol:response.headers.get('X-DACN2-Protocol')};
-  },{target:gateway+route,token,body});
+  },{target:target+route,token,body});
 }
 
 const newCounts = () => ({offered: 0, started: 0, all_clients_busy: 0, no_client_ready: 0});

@@ -7,8 +7,8 @@ const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 
 // Joins an accepted CONNECT to the Gateway, leaving from localAddress.
-function tunnel({client,head,localAddress,gatewayPort,sockets}) {
-  const upstream=net.connect({host:'127.0.0.1',port:gatewayPort,localAddress});
+function tunnel({client,head,localAddress,gatewayPort,gatewayHost='127.0.0.1',sockets}) {
+  const upstream=net.connect({host:gatewayHost,port:gatewayPort,localAddress});
   for(const socket of [client,upstream]) {
     sockets.add(socket); socket.setTimeout(10000,()=>socket.destroy());
     socket.on('error',()=>{client.destroy();upstream.destroy();});
@@ -22,15 +22,19 @@ function tunnel({client,head,localAddress,gatewayPort,sockets}) {
 }
 // A restricted byte tunnel: Chrome still performs TLS directly with Gateway.
 // Each tunnel binds a real loopback source address, never an identity header.
-async function sourceProxy(localAddress, gatewayPort=18444) {
-  if(!/^127\.0\.\d{1,3}\.\d{1,3}$/.test(localAddress)||Number(localAddress.split('.').pop())<2||Number(localAddress.split('.').pop())>254) throw Error('Loopback source alias required');
+// `lan` ({host, prefix}) leaves from a real alias address of the lab LAN towards the Gateway's LAN listener.
+async function sourceProxy(localAddress, gatewayPort=18444, lan) {
+  const gatewayHost=lan?lan.host:'127.0.0.1';
+  const allowed=lan?localAddress.startsWith(lan.prefix)&&/^\d{1,3}(\.\d{1,3}){3}$/.test(localAddress)&&localAddress!==lan.host
+    :/^127\.0\.\d{1,3}\.\d{1,3}$/.test(localAddress);
+  if(!allowed||Number(localAddress.split('.').pop())<2||Number(localAddress.split('.').pop())>254) throw Error(lan?'Lab LAN source alias required':'Loopback source alias required');
   const sockets=new Set();
   const server=http.createServer((req,res)=>{res.writeHead(403);res.end();});
   server.on('connect',(req,client,head)=>{
     // A refused or half-open tunnel may be reset by Chrome; that must not end the capture.
     client.on('error',()=>client.destroy());
-    if(req.url!==`127.0.0.1:${gatewayPort}`||sockets.size>=16) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
-    tunnel({client,head,localAddress,gatewayPort,sockets});
+    if(req.url!==`${gatewayHost}:${gatewayPort}`||sockets.size>=16) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
+    tunnel({client,head,localAddress,gatewayPort,gatewayHost,sockets});
   });
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   return {url:`http://127.0.0.1:${server.address().port}`,close:async()=>{
@@ -39,11 +43,11 @@ async function sourceProxy(localAddress, gatewayPort=18444) {
   }};
 }
 // `dial` supplies an already connected socket when the Gateway is reached through a relay.
-async function nodeClient({localAddress,ca,token,dial}) {
+async function nodeClient({localAddress,ca,token,dial,host='127.0.0.1'}) {
   let session;
   async function connect() {
     const socket=await dial?.();
-    session=http2.connect('https://127.0.0.1:18444',socket
+    session=http2.connect(`https://${host}:18444`,socket
       ?{createConnection:()=>tls.connect({socket,ca,servername:'localhost',ALPNProtocols:['h2']})}
       :{ca,servername:'localhost',localAddress});
     session.on('error',()=>{});

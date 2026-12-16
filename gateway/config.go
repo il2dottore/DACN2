@@ -11,6 +11,9 @@ import (
 type gatewayConfig struct {
 	listen   string
 	upstream *url.URL
+	// labLAN is an optional second listener on one private LAN address (k3s-lab only), so lab
+	// clients on that network reach the Gateway with their real source IP.
+	labLAN string
 }
 
 func readGatewayConfig(getenv func(string) string) (gatewayConfig, error) {
@@ -39,7 +42,26 @@ func readGatewayConfig(getenv func(string) string) (gatewayConfig, error) {
 		(!loopbackEndpoint(u.Host) && !(teamMode && u.Host == "backend:3000") && !(k3sMode && k3sServiceEndpoint(u.Host))) {
 		return gatewayConfig{}, fmt.Errorf("upstream must be an allowed HTTP origin without credentials, non-root path, query or fragment")
 	}
-	return gatewayConfig{listen: listen, upstream: u}, nil
+	labLAN := getenv("DACN2_LAB_LAN_ADDR")
+	if labLAN != "" && !(k3sMode && labLANEndpoint(labLAN)) {
+		return gatewayConfig{}, fmt.Errorf("lab LAN address must be one private IPv4 address:port in k3s-lab mode")
+	}
+	return gatewayConfig{listen: listen, upstream: u, labLAN: labLAN}, nil
+}
+
+// labLANEndpoint accepts one concrete private IPv4 address with a port: never a wildcard,
+// loopback, link-local or public address.
+func labLANEndpoint(value string) bool {
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return false
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil || !address.Is4() || !address.IsPrivate() {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n <= 65535
 }
 
 func loopbackEndpoint(value string) bool {

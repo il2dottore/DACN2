@@ -41,6 +41,14 @@ if (relayMode && !k8sMode && process.argv[2] !== 'stop') {
   console.error('--traffic-relay requires --k8s');
   process.exit(1);
 }
+// --lan-ip=192.168.145.10: the Gateway also listens on that private address, so lab clients on the same
+// LAN (traffic-app on dacn2-client, with alias addresses 192.168.145.28-127) arrive with their real IP.
+const lanIp = flag('lan-ip');
+if (lanIp !== undefined && !(relayMode && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/.test(lanIp))) {
+  console.error('--lan-ip=PRIVATE_IPV4 requires --traffic-relay');
+  process.exit(1);
+}
+const LAN_POOL = lanIp && { prefix: lanIp.split('.').slice(0, 3).join('.') + '.', first: 28, size: 100 };
 let env, tlsDir;
 try {
   ({ env, tlsDir } = loadLiveConfig(root, teamMode, require('../backend/node_modules/dotenv').parse));
@@ -456,6 +464,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
       DACN2_UPSTREAM_URL: k8s?.upstream ?? 'http://127.0.0.1:13001',
       ...(k8s ? { DACN2_NETWORK_MODE: 'k3s-lab', DACN2_POLICY_TOKEN: policyToken, DACN2_POLICY_ADDR: POLICY_ADDR } : {}),
       DACN2_LISTEN_ADDR: '127.0.0.1:18444',
+      ...(lanIp ? { DACN2_LAB_LAN_ADDR: `${lanIp}:18444` } : {}),
       DACN2_BROWSER_ORIGIN: 'http://127.0.0.1:5173',
       DACN2_BROWSER_TOKEN: browserToken,
       DACN2_BROWSER_COURSE_IDS: fixtureIds.join(','),
@@ -516,7 +525,8 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
     if (relayMode) {
       relay = await startRelay({ liveDirectory: out, lockFile: path.join(root, '.local-backups/traffic/session.lock'),
         evidence: path.join(root, '.local-backups/defense-tests/traffic'),
-        session: { sessionId: stamp, token: browserToken, courseIds: fixtureIds.map(String), spki, ca: ca.toString(), capacity, crowdEvidence } });
+        session: { sessionId: stamp, token: browserToken, courseIds: fixtureIds.map(String), spki, ca: ca.toString(), capacity, crowdEvidence,
+          ...(lanIp ? { lan: { host: lanIp, ...LAN_POOL } } : {}) } });
       log(`Relay cho traffic-app: 127.0.0.1:${RELAY_PORT} (máy khác kết nối qua SSH tunnel).`);
     }
     log('DEMO TRỰC TIẾP: http://127.0.0.1:5173/demo');

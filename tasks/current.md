@@ -3,6 +3,9 @@
 2026-12-16: demo model is models/dacn2-v8-12f (12 selected features, branch `feature/model-12f`), by user decision although it
 missed the preset legitimate FPR limit (2.78% vs 2%; v6-client 2.08% on the same captures). See docs/PROGRESS.md.
 
+2026-12-15 dacn2-client: chạy trọn 4 kịch bản (seed 21, 60 giây) bằng `start-lan.sh cli all` với IP thật 192.168.145.28-127; Gateway nghe thêm 192.168.145.10:18444 (`--lan-ip`).
+Người 0 client bị từ chối, bot Mixed 2/2 và DDoS 3/3 bị chặn, 0 request lỗi, phiên tự dọn. Một lượt mỗi kịch bản. Còn mở: chạy bằng GUI từ Windows qua hai tunnel, đo model với nhiều seed trên IP thật. See docs/PROGRESS.md.
+
 # Current milestone
 
 2026-12-13: merged into local `main` (not pushed); run/demo guide is USAGE.md. Open: Chrome `Failed to fetch` a few seconds after a scale-up

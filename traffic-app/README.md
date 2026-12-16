@@ -27,3 +27,9 @@ Bằng chứng mỗi lượt nằm trong máy ảo: `.local-backups/defense-test
 ## Phát triển
 
 `node --test test/server.test.cjs` · đóng gói cho Windows: `./pack.sh` → `dist/DACN2-Traffic.zip`.
+
+## Chạy từ máy cùng mạng lab (dacn2-client)
+
+`./start-lan.sh` (Linux): thêm IP alias 192.168.145.28–127 (`scripts/lan-aliases.sh`), mở phiên lab với `--lan-ip`, rồi chạy GUI hoặc `cli.cjs`.
+Khi phiên báo `lan` trong `/session`, `runner.cjs` bỏ đường relay cho dữ liệu: mỗi client bind một alias và nối thẳng tới Gateway ở `192.168.145.10:18444`.
+Relay chỉ còn nhận điều khiển, hiệu chuẩn và chấm điểm. Thiếu alias thì chạy báo lỗi ngay, không gửi gì.

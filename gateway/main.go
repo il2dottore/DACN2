@@ -150,5 +150,13 @@ func main() {
 		}
 	}
 	log.Printf("Gateway listening on https://%s -> %s", server.Addr, target)
+	if config.labLAN != "" {
+		lan, err := net.Listen("tcp", config.labLAN)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Gateway also listening on https://%s (private lab LAN)", config.labLAN)
+		go func() { log.Fatal(server.Serve(&observedTLSListener{lan, server.TLSConfig, manager})) }()
+	}
 	log.Fatal(server.Serve(&observedTLSListener{listener, server.TLSConfig, manager}))
 }

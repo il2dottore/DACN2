@@ -29,7 +29,7 @@ function plan({ scenario, seconds, seed, profile }) {
 function createApp({ run = runScenario, relay = RELAY, now = Date.now } = {}) {
   const state = { lab: { connected: false }, running: null, queue: [], results: [], notice: null };
   const used = new Map(); // address -> when its last run ended
-  let abort = null, worker = null;
+  let abort = null, worker = null, pool = null; // pool: lab LAN addresses, once a run has shown them
 
   async function poll() {
     try {
@@ -50,7 +50,8 @@ function createApp({ run = runScenario, relay = RELAY, now = Date.now } = {}) {
           Object.assign(state.running, rest);
         } });
       } catch (error) { result = { state: 'failed', failure: error.message, options: parseOptions(args) }; }
-      for (let i = 0; i < result.options.human + result.options.bot; i++) used.set(sourceAddress(result.options, i), now());
+      pool = result.pool ?? pool;
+      for (let i = 0; i < result.options.human + result.options.bot; i++) used.set(sourceAddress(result.options, i, pool), now());
       state.results.push({ ...result, at: now() });
       if (result.state !== 'completed') break;
     }
@@ -66,7 +67,7 @@ function createApp({ run = runScenario, relay = RELAY, now = Date.now } = {}) {
       const queue = plan(form);
       const again = queue.some(args => {
         const options = parseOptions(args);
-        return Array.from({ length: options.human + options.bot }, (_, i) => used.get(sourceAddress(options, i)))
+        return Array.from({ length: options.human + options.bot }, (_, i) => used.get(sourceAddress(options, i, pool)))
           .some(at => at !== undefined && now() - at < RULE_MS);
       });
       state.notice = again ? 'Seed này vừa chạy xong: một số IP có thể còn bị chặn từ lượt trước. Đổi seed hoặc chờ 90 giây để có kết quả sạch.' : null;

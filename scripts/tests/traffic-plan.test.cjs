@@ -173,3 +173,23 @@ test('blind attack family is evaluation-only and standard plans stay v5',()=>{
   assert.notEqual(HARD_VERSION,GENERATOR_VERSION);
   assert.ok(clientPlans(parseOptions(['Flash_Crowd','--seed=3'])).every(client=>client.behavior==='registration_journey'));
 });
+
+test('LAN pool addresses are real, distinct per run and stay inside the pool',()=>{
+  const {sourceAddress}=require('../lib/traffic-plan.cjs');
+  const pool={prefix:'192.168.145.',first:28,size:100};
+  const seen=new Set();
+  for(let seed=1;seed<=300;seed++) {
+    const options=parseOptions(['Normal','--seconds=20',`--seed=${seed}`]);
+    const addresses=Array.from({length:options.human+options.bot},(_,i)=>sourceAddress(options,i,pool));
+    assert.equal(new Set(addresses).size,addresses.length);
+    for(const address of addresses) {
+      const last=Number(address.split('.').pop());
+      assert.ok(address.startsWith('192.168.145.')&&last>=28&&last<=127&&last!==10&&last!==20,address);
+      seen.add(address);
+    }
+  }
+  assert.ok(seen.size>=90,'seeds should use most of the pool');
+  const many=parseOptions(['Pure_L7_DDoS','--seconds=20','--seed=5','--clients=100']);
+  assert.equal(new Set(Array.from({length:100},(_,i)=>sourceAddress(many,i,pool))).size,100);
+  assert.match(sourceAddress(parseOptions(['Normal','--seconds=20','--seed=1']),0),/^127\.0\.0\./);
+});

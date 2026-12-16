@@ -189,7 +189,10 @@ function nextDelay(client, rng) {
 
 // The loopback address one client uses as its source.
 // A crowd gets its own /24 per seed, so no phase reuses an address blocked in another.
-function sourceAddress(options, index) {
+// With `pool` ({prefix:'192.168.145.', first, size}) the client uses a real address of the lab LAN
+// instead: consecutive indexes are distinct, and each seed starts at another place in the pool.
+function sourceAddress(options, index, pool) {
+  if (pool) return pool.prefix + (pool.first + (options.seed * 4 + index) % pool.size);
   return options.clients ? `127.0.${1 + options.seed % 250}.${10 + index}` : '127.0.0.' + (10 + (options.seed * 4 + index) % 128);
 }
 

@@ -39,6 +39,21 @@
   trên bộ này; không sửa ngưỡng sau khi đã xem kết quả.
 - Evidence: `.local-backups/f12/`.
 
+## 2026-12-15 — Phát traffic từ dacn2-client bằng IP thật (mạng NAT 192.168.145.0/24)
+
+- Thay đổi: Gateway thêm listener thứ hai `DACN2_LAB_LAN_ADDR` (chỉ `k3s-lab`, một IPv4 riêng cụ thể, không wildcard; có test). `dashboard-live.cjs --lan-ip=IP` bật nó và báo
+  `lan` trong `/session`. `traffic-app/runner.cjs` ở chế độ trực tiếp: mỗi client bind một alias (`scripts/lan-aliases.sh`, 192.168.145.28–127) rồi nối thẳng tới Gateway;
+  `sourceAddress(options, i, pool)` cho địa chỉ khác nhau theo seed. `start-lan.sh` và `cli.cjs` để chạy trên Linux.
+- Đã làm trên dacn2-client (Ubuntu 26.04, 2 CPU, 1,7 GB RAM): cài Node 22.22.1, Chrome 159, giải gói tại `~/DACN2-Traffic`, thêm 100 alias vào ens33 (không bền sau khởi động lại).
+- Bằng chứng: phiên `host --lan-ip` mở được, Gateway nghe 192.168.145.10:18444 và 127.0.0.1:18444. Từ dacn2-client, `curl --interface` ở .31/.77/.120 trả 200 và
+  `events.jsonl` ghi `client_ip` đúng ba địa chỉ đó (VMware NAT không đổi địa chỉ nguồn trong cùng subnet). Gateway test, 73 test script, 4 test traffic-app đạt.
+- Khóa SSH dacn2-client -> máy lab đã cài theo yêu cầu người dùng, giới hạn: `from=192.168.145.20`, chỉ forward 18447/5173/3300, lệnh cố định `defense-lab.sh host --lan-ip=192.168.145.10`.
+- Chạy `start-lan.sh cli all --seconds=60 --seed=21` trên dacn2-client, một lượt mỗi kịch bản: Normal 193 request/0 bị từ chối/1 Pod; Flash 577/0/2 Pod; Mixed 890 request, bot 2/2 bị chặn
+  (bot đầu sau 11,5 giây), người 0 bị từ chối, 5 Pod; DDoS 706 request, bot 3/3 bị chặn (10,5 giây), 5 Pod. 0 request lỗi; phiên tự dọn, backend về 1 Pod. Chrome chấp nhận chứng chỉ khi dùng IP 192.168.145.10.
+- Sửa `start-lan.sh`: kiểm tra alias không còn kích hoạt sudo oan (SIGPIPE với pipefail).
+- **Chưa làm:** GUI qua hai tunnel từ Windows; nhiều seed trên IP thật, nên chưa có số liệu độ chính xác model mới.
+- RAM 1,7 GB của dacn2-client: bộ sinh Chrome có phanh 1 GB trống trong `generate-traffic.cjs` nhưng `runner.cjs` không có; theo dõi khi chạy 4 client Chrome.
+
 ## 2026-12-13 — Gộp vào main, USAGE.md, đo đối chứng tấn công phân tán
 
 - Nhánh `feature/defense-autoscale-monitoring` đã gộp vào `main` trên máy (chưa push). Hướng dẫn chạy và demo: `USAGE.md`.

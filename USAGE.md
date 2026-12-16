@@ -131,6 +131,24 @@ Cần Node.js 22 trở lên, Google Chrome và OpenSSH (có sẵn trên Windows 
 `start.cmd` tự mở phiên trong máy ảo, nên không chạy `demo` hay `start` cùng lúc. Giao diện luôn dùng 3–4 IP.
 Từ Windows mới chạy đủ kịch bản L7 DDoS; ba kịch bản còn lại chưa được chạy trọn 60 giây, nên thử trước buổi demo.
 
+## 4b. Demo từ máy dacn2-client (IP thật trên mạng NAT)
+
+`dacn2-client` (192.168.145.20) cùng mạng VMware NAT 192.168.145.0/24 với máy lab (192.168.145.10). Mỗi client bot/người bind một **IP alias thật**
+trong dải 192.168.145.28–127 (100 địa chỉ, mỗi seed bắt đầu ở chỗ khác), Gateway nghe thêm ở 192.168.145.10:18444 nên firewall, AI và Grafana thấy IP thật
+thay vì 127.0.x.y. Kênh điều khiển và chấm điểm vẫn đi qua relay và SSH tunnel như mục 4.
+
+Trên dacn2-client (cần đăng nhập SSH bằng khóa tới máy lab, `ssh-copy-id dacn2-target@192.168.145.10`):
+
+```bash
+cd ~/DACN2-Traffic/traffic-app
+./start-lan.sh                                         # thêm alias IP, mở phiên lab, GUI tại http://127.0.0.1:7070
+./start-lan.sh cli all --seconds=60 --seed=11          # hoặc chạy không GUI
+```
+
+GUI từ Windows: `ssh -L 7070:127.0.0.1:7070 dacn2-client@192.168.145.20`, rồi mở http://127.0.0.1:7070. Ctrl+C trong `start-lan.sh` đóng phiên lab.
+Cập nhật bản mới: `traffic-app/pack.sh` ở máy lab, chép `dist/DACN2-Traffic.zip` sang dacn2-client và giải nén. Gỡ alias: `sudo scripts/lan-aliases.sh down`.
+Mặc định 3–4 IP mỗi kịch bản, đúng điều kiện model đã học; các seed khác nhau cho IP khác nhau. Phân tán 10–100 IP vẫn là giới hạn đã đo (mục 3).
+
 ## 5. Tự phát từng kịch bản
 
 ```bash

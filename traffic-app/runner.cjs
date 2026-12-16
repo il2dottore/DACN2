@@ -7,7 +7,8 @@ const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { parseOptions, clientPlans, sourceAddress, seededRandom, PROFILES } = require('../scripts/lib/traffic-plan.cjs');
 const { chromeClient, dispatch, newCounts } = require('../scripts/lib/traffic-run.cjs');
-const { nodeClient } = require('../scripts/lib/traffic-clients.cjs');
+const { nodeClient, sourceProxy } = require('../scripts/lib/traffic-clients.cjs');
+const os = require('node:os');
 
 const RELAY = { host: '127.0.0.1', port: 18447 };
 const TARGET = '127.0.0.1:18444'; // the Gateway as seen inside the lab machine
@@ -68,10 +69,20 @@ function relayDial(relay, address) {
   });
 }
 
+// Direct mode: this machine is on the lab LAN, so each client binds its own real alias address
+// (scripts/lan-aliases.sh) and talks to the Gateway's LAN listener; the relay only carries control calls.
+function requireAliases(addresses) {
+  const have = new Set(Object.values(os.networkInterfaces()).flat().map(entry => entry.address));
+  const missing = addresses.filter(address => !have.has(address));
+  if (missing.length) throw Error(`Thiếu địa chỉ IP alias trên máy này (${missing.slice(0, 3).join(', ')}...). Chạy: sudo scripts/lan-aliases.sh up`);
+}
+
 // onUpdate receives {phase, options, clients, started_at, status}; signal stops the run early.
 async function runScenario({ args, signal, onUpdate = () => {}, relay = RELAY, launch }) {
   const options = parseOptions(args);
   const session = await api(relay, 'GET', '/session');
+  const lan = session.lan ?? null;
+  if (lan) requireAliases(Array.from({ length: options.human + options.bot }, (_, i) => sourceAddress(options, i, lan)));
   const skew = session.now - Date.now(); // ground truth is compared with lab logs, so use the lab's clock
   const now = () => Date.now() + skew;
   const id = 'traffic-' + randomUUID();
@@ -102,17 +113,19 @@ async function runScenario({ args, signal, onUpdate = () => {}, relay = RELAY, l
     const calibration = [];
     for (const plan of plans) {
       if (stopped()) break;
-      const address = sourceAddress(options, clients.length);
+      const address = sourceAddress(options, clients.length, lan);
       const client = { ...plan, address, courseIds: session.courseIds, busy: false, next: 0, actions: 0, sent: 0, refused: 0, errors: 0 };
       clients.push(client);
       if (plan.engine === 'node') {
-        const transport = await nodeClient({ ca: session.ca, token: session.token, dial: relayDial(relay, address) });
+        const transport = lan
+          ? await nodeClient({ ca: session.ca, token: session.token, localAddress: address, host: lan.host })
+          : await nodeClient({ ca: session.ca, token: session.token, dial: relayDial(relay, address) });
         client.send = transport.send;
         client.close = transport.close;
       } else {
-        const proxy = await relayProxy(relay, address);
+        const proxy = lan ? await sourceProxy(address, 18444, lan) : await relayProxy(relay, address);
         client.close = proxy.close;
-        client.send = await chromeClient(browser, proxy.url, session.token);
+        client.send = await chromeClient(browser, proxy.url, session.token, lan ? `https://${lan.host}:18444` : undefined);
       }
       // First request at once: the Gateway's fingerprint observer waits only 2 seconds.
       calibration.push({ engine: plan.engine, ...await client.send('/courses') });
@@ -148,7 +161,7 @@ async function runScenario({ args, signal, onUpdate = () => {}, relay = RELAY, l
   try {
     score = await api(relay, 'POST', '/finish', { id, state, failure, started_at: startedAt, ended_at: endedAt ?? startedAt, records, counts }, 30000);
   } catch (error) { failure ??= error.message; }
-  return { id, options, state: failure ? 'failed' : state, failure, requests: records.length, ...score };
+  return { id, options, pool: lan, state: failure ? 'failed' : state, failure, requests: records.length, ...score };
 }
 
 async function launchChrome(spki) {
