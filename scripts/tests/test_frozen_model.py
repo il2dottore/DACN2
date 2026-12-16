@@ -62,6 +62,20 @@ class FrozenModelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "preserved"):
                 frozen.phase(model, first, truth)
 
+    def test_selected_features_are_accepted_and_still_require_full_capture(self):
+        order = frozen.audit.SELECTED_FEATURES
+        self.assertEqual(len(order), 12)
+        self.assertIn(order, frozen.audit.FEATURE_SETS)
+        row = {**dict.fromkeys(order, .5), "l_markov": -1., "window_status": "complete"}
+        coverage = {**dict.fromkeys(("requests", "ip", "query", "static", "grease", "m_cross", "h2_streams"), 9),
+                    "h2_capture_errors": 0}
+        self.assertEqual(len(frozen.window_vector(row, coverage, order)), 12)
+        for bad_row, bad_coverage in (({**row, "client_min_rest": None}, coverage),
+                                      (row, {**coverage, "m_cross": 8}),
+                                      ({**row, "r_no_grease": 2.}, coverage)):
+            with self.assertRaises((ValueError, TypeError)):
+                frozen.window_vector(bad_row, bad_coverage, order)
+
     def test_rejects_seen_gateway_group_and_changed_frozen_markov(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

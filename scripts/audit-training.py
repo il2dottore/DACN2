@@ -23,8 +23,12 @@ FEATURES = ("r_no_grease", "rho_ja4", "m_cross", "s_mux", "h_ip", "h_uri",
 CLIENT_FEATURES = tuple(f"client_{side}_{name}" for side in ("min", "max") for name in (
     "rate", "rest", "gap_median", "gap_cv", "pause_fraction", "unique_query_per_request",
     "unique_query_per_query", "repeat_route", "top_route"))
-# Earlier frozen models use the first contract; new training adds client behaviour.
-FEATURE_SETS = (FEATURES, FEATURES + CLIENT_FEATURES)
+# Twelve inputs chosen from the thirty by grouped cross-validation on train+validation.
+SELECTED_FEATURES = ("r_no_grease", "h_query", "r_ip", "l_markov", "t_up", "client_min_rest",
+                     "client_min_gap_cv", "client_min_unique_query_per_query", "client_min_repeat_route",
+                     "client_max_pause_fraction", "client_max_unique_query_per_request", "client_max_repeat_route")
+# Earlier frozen models use the first contract; later ones add client behaviour.
+FEATURE_SETS = (FEATURES, FEATURES + CLIENT_FEATURES, SELECTED_FEATURES)
 
 
 def alarm_threshold(labels, probabilities, max_fpr=.01):

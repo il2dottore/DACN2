@@ -80,7 +80,7 @@ def window_vector(row, coverage, order):
     if (row["window_status"] != "complete" or not all(map(isfinite, vector)) or
             any(vector[order.index(key)] < 0 for key in order if key != "l_markov") or
             vector[order.index("l_markov")] > 0 or
-            any(vector[order.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static")) or
+            any(vector[order.index(key)] > 1 for key in ("r_no_grease", "m_cross", "r_static") if key in order) or
             coverage.get("requests", 0) < 2 or coverage.get("h2_capture_errors") != 0 or
             coverage.get("h2_streams", 0) <= 0 or
             any(coverage.get(key) != coverage["requests"] for key in ("ip", "query", "static", "grease", "m_cross"))):
