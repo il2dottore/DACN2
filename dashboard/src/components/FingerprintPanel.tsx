@@ -176,11 +176,11 @@ export function FingerprintPanel({ data }: { data: LiveSnapshot | null }) {
         </div>
       ) : (
         <section aria-label="Danh mục feature model">
-          <h3>12 feature dự kiến cho cửa sổ 5 giây</h3>
+          <h3>12 feature đầu vào của model</h3>
           <p>
-            Danh mục giải thích từ kế hoạch. Chưa triển khai bộ tổng hợp 5 giây,
-            chưa chốt đầy đủ công thức và chưa xuất CSV. Giá trị hiện tại của cả
-            12 feature là chưa có, không phải 0.
+            Model dacn2-v8-12f nhận 12 giá trị này cho mỗi cửa sổ 5 giây, chọn
+            từ 30 số đo; đây không phải bộ 12 feature ban đầu của báo cáo.
+            Dashboard chưa hiển thị giá trị; ô trống không có nghĩa là 0.
           </p>
           <label className="feature-search">
             Tìm feature
@@ -199,15 +199,15 @@ export function FingerprintPanel({ data }: { data: LiveSnapshot | null }) {
                 <summary>
                   <code>{f.key}</code>
                   <span>{f.name}</span>
-                  <span className="feature-status">Chưa tính</span>
+                  <span className="feature-status">Chưa hiển thị</span>
                 </summary>
                 <p>{f.meaning}</p>
                 <dl>
                   <dt>Giá trị hiện tại</dt>
-                  <dd>— · Chưa triển khai</dd>
+                  <dd>— · Chưa hiển thị</dd>
                   <dt>Đơn vị</dt>
                   <dd>{f.unit}</dd>
-                  <dt>Nguồn cần có</dt>
+                  <dt>Nguồn</dt>
                   <dd>{f.source}</dd>
                   <dt>Lý do chưa có giá trị</dt>
                   <dd>{f.gap}</dd>

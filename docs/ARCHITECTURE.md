@@ -743,7 +743,7 @@ Impact: checkpoint references in the plan are aligned; application architecture 
 `scripts/defense-controller.py` is the only writer of firewall rules and replicas. It runs inside a live session
 and reads the windows that the collector writes every 5 s.
 
-- **Window state.** v6-client labels each window. `idle`: fewer than 2 requests. `unclassified`: TLS/HTTP2 evidence
+- **Window state.** dacn2-v8-12f (since 2026-12-16; v6-client before) labels each window. `idle`: fewer than 2 requests. `unclassified`: TLS/HTTP2 evidence
   missing. `unknown`: no finished window for 15 s.
 - **Firewall.** The label never selects a client; each one needs its own evidence over 15 s: ≥8 requests with rest ≤0.6 s and
   gap CV ≤0.30, or ≥3 query strings that are all new. In Pure/Mixed: limit (1 req/s, 30 s) after 2 consecutive

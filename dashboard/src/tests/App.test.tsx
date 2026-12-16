@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from '../app/App';
+import { modelFeatures } from '../features/model-features';
 import { describe, expect, it } from 'vitest';
 
 function start(path = '/dashboard') {
@@ -12,7 +13,23 @@ function start(path = '/dashboard') {
   );
 }
 describe('design preview provenance and boundaries', () => {
-  it('explains all 12 planned features without inventing values, including while disconnected', async () => {
+  it('inventory matches the selected model features', () => {
+    expect(modelFeatures.map((f) => f.key)).toEqual([
+      'r_no_grease',
+      'h_query',
+      'r_ip',
+      'l_markov',
+      't_up',
+      'client_min_rest',
+      'client_min_gap_cv',
+      'client_min_unique_query_per_query',
+      'client_min_repeat_route',
+      'client_max_pause_fraction',
+      'client_max_unique_query_per_request',
+      'client_max_repeat_route',
+    ]);
+  });
+  it('explains all 12 model inputs without inventing values, including while disconnected', async () => {
     start();
     await userEvent.selectOptions(
       screen.getByLabelText('Nguồn dữ liệu'),
@@ -33,8 +50,8 @@ describe('design preview provenance and boundaries', () => {
       document.querySelectorAll('.feature-catalog > details'),
     ).toHaveLength(1);
     await userEvent.click(screen.getByText('t_up', { exact: true }));
-    expect(screen.getByText(/chưa có phép đo upstream riêng/)).toBeVisible();
-    expect(screen.getByText('— · Chưa triển khai')).toBeVisible();
+    expect(screen.getByText(/dashboard chưa nhận giá trị này/)).toBeVisible();
+    expect(screen.getByText('— · Chưa hiển thị')).toBeVisible();
     expect(screen.queryByText('4.37')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Xuất CSV/ }),

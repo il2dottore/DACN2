@@ -37,16 +37,17 @@ Linux, với stack team đang chạy (dừng dashboard Compose vì lab cần c�
 
 ```bash
 docker compose --env-file .env.team -f compose.team.yaml stop dashboard
-node scripts/test-model.cjs --model=models/dacn2-v6-client --seconds=60 --seed=730003 --profile=hard --python=$HOME/.dacn2-ml/bin/python
+node scripts/test-model.cjs --model=models/dacn2-v8-12f --seconds=60 --seed=730003 --profile=hard --python=$HOME/.dacn2-ml/bin/python
 docker compose --env-file .env.team -f compose.team.yaml start dashboard
 ```
 
-Model demo là `models/dacn2-v6-client`. `--profile` nhận `standard` (bot dễ), `hard` (bot đi
+Model demo là `models/dacn2-v8-12f` (12 feature chọn từ 30, không phải 12 feature gốc của báo cáo;
+model 30 feature `models/dacn2-v6-client` vẫn được giữ). `--profile` nhận `standard` (bot dễ), `hard` (bot đi
 đúng hành trình người dùng) hoặc `blind` (họ bot không có trong train). Mỗi lần dùng seed mới.
 So hai model trên cùng capture đã lưu:
 
 ```bash
-node scripts/rescore-holdouts.cjs models/dacn2-v6-client .local-backups/model-holdouts/traffic THU_MUC_MOI ~/.dacn2-ml/bin/python
+node scripts/rescore-holdouts.cjs models/dacn2-v8-12f .local-backups/model-holdouts/traffic THU_MUC_MOI ~/.dacn2-ml/bin/python
 ```
 
 Model cũ: `models/dacn2-v5-caf5858c` (train trên 2.638 cửa sổ capture thật, 143/143 trên

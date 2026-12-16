@@ -26,7 +26,7 @@ if (trafficLab && !testMode) {
 // classifies windows, installs firewall rules and scales the backend.
 const k8sMode = process.argv.includes('--k8s') && process.argv[2] !== 'stop';
 const flag = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const modelDir = path.resolve(root, flag('model') ?? 'models/dacn2-v6-client');
+const modelDir = path.resolve(root, flag('model') ?? 'models/dacn2-v8-12f');
 const capacity = Number(flag('capacity'));
 // Optional cross-client firewall evidence; off unless asked for.
 const crowdEvidence = process.argv.includes('--crowd-evidence');

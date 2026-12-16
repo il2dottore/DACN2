@@ -648,3 +648,12 @@ Thiếu ghép request hoặc bằng chứng crowd thì giữ trạng thái khôn
 coverage dựa trên telemetry thật, cho phép nhiều client dùng chung một IP.
 Markov chỉ học từ phiên baseline train có ground truth hợp lệ đầy đủ. Các cửa
 sổ thiếu feature được giữ trong CSV kiểm toán cùng lý do và mẫu số coverage.
+
+## Demo model input contract — 2026-12-16
+
+`models/dacn2-v8-12f` takes, in this order: `r_no_grease`, `h_query`, `r_ip`, `l_markov`, `t_up`,
+`client_min_rest`, `client_min_gap_cv`, `client_min_unique_query_per_query`, `client_min_repeat_route`,
+`client_max_pause_fraction`, `client_max_unique_query_per_request`, `client_max_repeat_route`.
+Chosen from the thirty measured values; it is not the report's original twelve. Capture still records
+all thirty, and the firewall uses its own per-client measures. `scripts/select-features.py` builds the
+training directory.

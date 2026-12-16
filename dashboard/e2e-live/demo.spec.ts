@@ -109,7 +109,7 @@ test('actual Chrome → HTTPS Gateway HTTP2 → NestJS, fingerprint correlation 
     .filter({ hasText: 't_up' })
     .click();
   await expect(page.getByRole('tabpanel')).toContainText(
-    'chưa có phép đo upstream riêng',
+    'dashboard chưa nhận giá trị này',
   );
   expect(
     (

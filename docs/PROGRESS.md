@@ -1,5 +1,14 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-16 — Chuyển demo sang dacn2-v8-12f (quyết định của người dùng)
+
+- Người dùng chấp nhận model 12 feature dù trượt ngưỡng FPR đặt trước (2,78% so với 2%; v6-client 2,08%).
+- Đổi model mặc định trong `scripts/dashboard-live.cjs`; danh mục feature trên dashboard theo 12 đầu vào mới.
+- Quay lại: đổi `modelDir` về `models/dacn2-v6-client`.
+- Demo 4 kịch bản `--profile=hard --seed=781001` (model a863a4de50c6): người bị từ chối 0/972, bot bị bắt Mixed 1/1
+  và DDoS 4/4, Pod lên 2 rồi về 1. Một lượt; Flash_Crowd có 1 cửa sổ bị gọi là Mixed.
+- Test dashboard 7/7, build, lint, Python 39/39. `dashboard/e2e-live` đã sửa chữ cho khớp nhưng chưa chạy.
+
 ## 2026-12-16 — Model 12 feature (dacn2-v8-12f): chưa đạt một ngưỡng, giữ v6-client
 
 - Nhánh `feature/model-12f`, kế hoạch `docs/superpowers/plans/2026-12-16-12-features.md`. 12 feature chọn từ 30,

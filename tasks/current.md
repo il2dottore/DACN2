@@ -1,3 +1,6 @@
+2026-12-16: demo model is models/dacn2-v8-12f (12 selected features, branch `feature/model-12f`), by user decision although it
+missed the preset legitimate FPR limit (2.78% vs 2%; v6-client 2.08% on the same captures). See docs/PROGRESS.md.
+
 # Current milestone
 
 2026-12-13: merged into local `main` (not pushed); run/demo guide is USAGE.md. Open: Chrome `Failed to fetch` a few seconds after a scale-up

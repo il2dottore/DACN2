@@ -5,6 +5,8 @@ Mọi lệnh chạy trong máy ảo, tại thư mục `~/DACN2`, trừ phần [d
 
 > Chỉ phát traffic vào lab này. Bộ sinh bị giới hạn 20 thao tác/giây, 300 giây mỗi kịch bản, và chỉ gửi tới `127.0.0.1`.
 
+Model mặc định là `models/dacn2-v8-12f` (12 feature). Muốn dùng lại model 30 feature, thêm `--model=models/dacn2-v6-client` vào `node scripts/dashboard-live.cjs`; hoặc đổi dòng `modelDir` trong file đó.
+
 ## 1. Chạy nhanh
 
 ```bash
