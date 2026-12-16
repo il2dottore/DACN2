@@ -1,0 +1,314 @@
+{
+  "scope": "Descriptive shortcut checks; absence of warnings does not establish generalization",
+  "generator_versions": {
+    "traffic-behavior.v5": 133,
+    "traffic-behavior.v6": 120
+  },
+  "class_feature_ranges": {
+    "Flash_Crowd": {
+      "r_no_grease": {
+        "min": 0.0847457627118644,
+        "median": 0.28205128205128205,
+        "max": 0.5,
+        "distinct": 350
+      },
+      "rho_ja4": {
+        "min": 0.5,
+        "median": 0.6666666666666666,
+        "max": 0.6666666666666666,
+        "distinct": 2
+      },
+      "m_cross": {
+        "min": 0,
+        "median": 0.018867924528301886,
+        "max": 0.14285714285714285,
+        "distinct": 116
+      },
+      "s_mux": {
+        "min": 6.666666666666667,
+        "median": 13.25,
+        "max": 21.666666666666668,
+        "distinct": 65
+      },
+      "h_ip": {
+        "min": 1.3787834934861753,
+        "median": 1.582683189255492,
+        "max": 2,
+        "distinct": 948
+      },
+      "h_uri": {
+        "min": 1.2516666882663061,
+        "median": 2.6969978663452476,
+        "max": 2.8060597507791134,
+        "distinct": 1136
+      },
+      "h_query": {
+        "min": 0,
+        "median": 0.3138129641688651,
+        "max": 0.7219280948873623,
+        "distinct": 189
+      },
+      "r_static": {
+        "min": 0,
+        "median": 0.2857142857142857,
+        "max": 0.5098039215686274,
+        "distinct": 365
+      },
+      "r_ip": {
+        "min": 1.3333333333333335,
+        "median": 2.65,
+        "max": 4.333333333333334,
+        "distinct": 65
+      },
+      "iat": {
+        "min": 0.22712307692307698,
+        "median": 0.376425,
+        "max": 0.75675,
+        "distinct": 1288
+      },
+      "l_markov": {
+        "min": -1.8161476095143554,
+        "median": -0.3491224079260895,
+        "max": -0.17677080836763867,
+        "distinct": 1280
+      },
+      "t_up": {
+        "min": 0.001714843517241379,
+        "median": 0.004437852631578947,
+        "max": 0.013685764000000003,
+        "distinct": 1289
+      }
+    },
+    "Mixed_Traffic": {
+      "r_no_grease": {
+        "min": 0.09230769230769231,
+        "median": 0.3,
+        "max": 0.5833333333333334,
+        "distinct": 401
+      },
+      "rho_ja4": {
+        "min": 0.5,
+        "median": 0.6666666666666666,
+        "max": 0.6666666666666666,
+        "distinct": 2
+      },
+      "m_cross": {
+        "min": 0,
+        "median": 0.0196078431372549,
+        "max": 0.16,
+        "distinct": 146
+      },
+      "s_mux": {
+        "min": 8.5,
+        "median": 14.666666666666666,
+        "max": 24.333333333333332,
+        "distinct": 74
+      },
+      "h_ip": {
+        "min": 1.280672129520887,
+        "median": 1.582683189255492,
+        "max": 1.9990102708804813,
+        "distinct": 908
+      },
+      "h_uri": {
+        "min": 1.3215155537720342,
+        "median": 2.3704998965954074,
+        "max": 2.805376802713846,
+        "distinct": 1270
+      },
+      "h_query": {
+        "min": 0,
+        "median": 0.5344875115070162,
+        "max": 3.6751504075542396,
+        "distinct": 646
+      },
+      "r_static": {
+        "min": 0,
+        "median": 0.2222222222222222,
+        "max": 0.8,
+        "distinct": 482
+      },
+      "r_ip": {
+        "min": 1.7,
+        "median": 2.933333333333333,
+        "max": 4.866666666666666,
+        "distinct": 74
+      },
+      "iat": {
+        "min": 0.19483333333333344,
+        "median": 0.34296078431372556,
+        "max": 0.5815882352941175,
+        "distinct": 1285
+      },
+      "l_markov": {
+        "min": -4.064078682809212,
+        "median": -1.0378751593435047,
+        "max": -0.20642039399056644,
+        "distinct": 1289
+      },
+      "t_up": {
+        "min": 0.0017549041363636364,
+        "median": 0.0036239357142857135,
+        "max": 0.014210988,
+        "distinct": 1289
+      }
+    },
+    "Normal": {
+      "r_no_grease": {
+        "min": 0,
+        "median": 0.2857142857142857,
+        "max": 0.6666666666666666,
+        "distinct": 87
+      },
+      "rho_ja4": {
+        "min": 0.3333333333333333,
+        "median": 0.6666666666666666,
+        "max": 1,
+        "distinct": 4
+      },
+      "m_cross": {
+        "min": 0,
+        "median": 0,
+        "max": 0.375,
+        "distinct": 34
+      },
+      "s_mux": {
+        "min": 1.6666666666666667,
+        "median": 4,
+        "max": 8.666666666666666,
+        "distinct": 33
+      },
+      "h_ip": {
+        "min": 0.9182958340544896,
+        "median": 1.579434002924965,
+        "max": 2,
+        "distinct": 304
+      },
+      "h_uri": {
+        "min": 0.4689955935892812,
+        "median": 2.556656707462823,
+        "max": 2.807354922057604,
+        "distinct": 463
+      },
+      "h_query": {
+        "min": 0,
+        "median": 0.3095434291503252,
+        "max": 0.8960382325345573,
+        "distinct": 42
+      },
+      "r_static": {
+        "min": 0,
+        "median": 0.2857142857142857,
+        "max": 0.7333333333333333,
+        "distinct": 90
+      },
+      "r_ip": {
+        "min": 0.33333333333333337,
+        "median": 0.8,
+        "max": 1.7333333333333332,
+        "distinct": 33
+      },
+      "iat": {
+        "min": 0.4944499999999999,
+        "median": 1.2347333333333335,
+        "max": 2.834125,
+        "distinct": 1283
+      },
+      "l_markov": {
+        "min": -2.320507482985908,
+        "median": -0.3593852082108275,
+        "max": -0.018931521534490802,
+        "distinct": 1231
+      },
+      "t_up": {
+        "min": 0.001585,
+        "median": 0.0043089125,
+        "max": 0.02528504,
+        "distinct": 1286
+      }
+    },
+    "Pure_L7_DDoS": {
+      "r_no_grease": {
+        "min": 0.0945945945945946,
+        "median": 0.3023255813953488,
+        "max": 0.48214285714285715,
+        "distinct": 287
+      },
+      "rho_ja4": {
+        "min": 0.5,
+        "median": 0.6666666666666666,
+        "max": 0.6666666666666666,
+        "distinct": 2
+      },
+      "m_cross": {
+        "min": 0,
+        "median": 0.018518518518518517,
+        "max": 0.16666666666666666,
+        "distinct": 143
+      },
+      "s_mux": {
+        "min": 9,
+        "median": 15.666666666666666,
+        "max": 24.666666666666668,
+        "distinct": 75
+      },
+      "h_ip": {
+        "min": 1.4511966413974895,
+        "median": 1.584962500721156,
+        "max": 2,
+        "distinct": 590
+      },
+      "h_uri": {
+        "min": 0,
+        "median": 1.5911663874068505,
+        "max": 2.805770859333726,
+        "distinct": 1203
+      },
+      "h_query": {
+        "min": 0,
+        "median": 1.811202520208603,
+        "max": 5.5235619560570095,
+        "distinct": 559
+      },
+      "r_static": {
+        "min": 0,
+        "median": 0.1568627450980392,
+        "max": 0.868421052631579,
+        "distinct": 511
+      },
+      "r_ip": {
+        "min": 1.8,
+        "median": 3.1333333333333333,
+        "max": 4.933333333333334,
+        "distinct": 76
+      },
+      "iat": {
+        "min": 0.19972972972972977,
+        "median": 0.3183617021276596,
+        "max": 0.5638888888888889,
+        "distinct": 1286
+      },
+      "l_markov": {
+        "min": -6.653735352421002,
+        "median": -2.2635758082332584,
+        "max": -0.18356482127611873,
+        "distinct": 1290
+      },
+      "t_up": {
+        "min": 0.0020021526315789472,
+        "median": 0.0029216791044776114,
+        "max": 0.00918524827586207,
+        "distinct": 1292
+      }
+    }
+  },
+  "class_dependent_constants": [],
+  "duplicates": {
+    "within_corpus_extra_rows": 0,
+    "distinct_vectors_across_partitions": 0,
+    "distinct_vectors_with_conflicting_labels": 0
+  },
+  "warnings": [
+    "Multiple generator versions are combined; evaluate each version separately as well"
+  ]
+}

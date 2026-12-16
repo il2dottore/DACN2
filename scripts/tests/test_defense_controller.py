@@ -205,19 +205,21 @@ class ControllerTests(unittest.TestCase):
 
 class ClassifierTests(unittest.TestCase):
     def test_window_eligibility_and_carried_upstream_time(self):
-        model = ROOT / "models/dacn2-v6-client"
-        classifier = dc.Classifier(model)
-        row = dict.fromkeys(classifier.order, 0.5)
-        coverage = dict.fromkeys(("requests", "ip", "query", "static", "grease", "m_cross", "h2_streams"), 9)
-        row.update(l_markov=-1.0, window_status="complete", coverage={**coverage, "h2_capture_errors": 0})
-        state, probabilities, _, skipped = classifier.classify(row)
-        expected = classifier.model.predict_proba([[row[name] for name in classifier.order]])[0]
-        self.assertEqual((state, skipped), (dc.frozen.LABELS[int(expected.argmax())], None))
-        self.assertAlmostEqual(sum(probabilities), 1, places=5)
-        # Every request refused: upstream time is carried forward instead of losing the window.
-        self.assertEqual(classifier.classify({**row, "t_up": None})[0], state)
-        self.assertEqual(classifier.classify({**row, "m_cross": None})[::3], ("unclassified", "incomplete_capture"))
-        self.assertEqual(classifier.classify({**row, "coverage": {"requests": 1}})[3], "too_few_requests")
+        # (model, an input whose absence must leave the window unclassified)
+        for name, needed in (("dacn2-v6-client", "m_cross"), ("dacn2-v8-12f", "client_min_rest")):
+            with self.subTest(model=name):
+                classifier = dc.Classifier(ROOT / "models" / name)
+                row = dict.fromkeys(classifier.order, 0.5)
+                coverage = dict.fromkeys(("requests", "ip", "query", "static", "grease", "m_cross", "h2_streams"), 9)
+                row.update(l_markov=-1.0, window_status="complete", coverage={**coverage, "h2_capture_errors": 0})
+                state, probabilities, _, skipped = classifier.classify(row)
+                expected = classifier.model.predict_proba([[row[key] for key in classifier.order]])[0]
+                self.assertEqual((state, skipped), (dc.frozen.LABELS[int(expected.argmax())], None))
+                self.assertAlmostEqual(sum(probabilities), 1, places=5)
+                # Every request refused: upstream time is carried forward instead of losing the window.
+                self.assertEqual(classifier.classify({**row, "t_up": None})[0], state)
+                self.assertEqual(classifier.classify({**row, needed: None})[::3], ("unclassified", "incomplete_capture"))
+                self.assertEqual(classifier.classify({**row, "coverage": {"requests": 1}})[3], "too_few_requests")
 
     def test_metrics_listener_refuses_public_addresses(self):
         for address in ("0.0.0.0:19100", "192.168.1.5:19100", "127.0.0.1:80", "127.0.0.1:x"):

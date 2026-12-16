@@ -1,0 +1,30 @@
+{
+  "schema_version": "traffic-window.v2",
+  "feature_order": [
+    "r_no_grease",
+    "h_query",
+    "r_ip",
+    "l_markov",
+    "t_up",
+    "client_min_rest",
+    "client_min_gap_cv",
+    "client_min_unique_query_per_query",
+    "client_min_repeat_route",
+    "client_max_pause_fraction",
+    "client_max_unique_query_per_request",
+    "client_max_repeat_route"
+  ],
+  "label_map": {
+    "0": "Normal",
+    "1": "Flash_Crowd",
+    "2": "Pure_L7_DDoS",
+    "3": "Mixed_Traffic"
+  },
+  "units": {
+    "iat": "seconds",
+    "t_up": "seconds",
+    "r_ip": "requests/second/IP"
+  },
+  "split_group": "source_gateway_session_id",
+  "markov_fit": "Normal training groups only; refit separately inside each future CV fold"
+}
