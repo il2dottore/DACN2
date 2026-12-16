@@ -1,5 +1,23 @@
 # DACN2 — checkpoint tiếp tục dự án
 
+## 2026-12-16 — Model 12 feature (dacn2-v8-12f): chưa đạt một ngưỡng, giữ v6-client
+
+- Nhánh `feature/model-12f`, kế hoạch `docs/superpowers/plans/2026-12-16-12-features.md`. 12 feature chọn từ 30,
+  không phải 12 feature gốc (bộ gốc trên cùng corpus: holdout 74,9%, FPR 15,0%).
+- Chấm lại 57 capture cũ: accuracy 88,8% (v6 89,7%), recall 82,3% (83,5%), FPR 1,0% (0,9%).
+- 12 phiên mới, seed 780001–780004 standard, 780011–780014 hard, 780021–780024 blind; 576 cửa sổ, chấm một lần:
+
+  | | v6-client | v8-12f | Ngưỡng đặt trước | |
+  |---|---|---|---|---|
+  | accuracy | 92,19% | 92,19% | thấp hơn không quá 2 điểm | đạt |
+  | recall tấn công | 89,58% | 90,97% | thấp hơn không quá 3 điểm | đạt |
+  | FPR hợp lệ (288 cửa sổ) | 2,08% (6) | 2,78% (8) | không quá 2% | **trượt** |
+  | recall blind | 83,33% | 85,42% | thấp hơn không quá 10 điểm | đạt |
+
+- Theo kế hoạch: không đổi model demo, không làm Task 5. Ngưỡng FPR là ngưỡng tuyệt đối, v6-client cũng không đạt
+  trên bộ này; không sửa ngưỡng sau khi đã xem kết quả.
+- Evidence: `.local-backups/f12/`.
+
 ## 2026-12-13 — Gộp vào main, USAGE.md, đo đối chứng tấn công phân tán
 
 - Nhánh `feature/defense-autoscale-monitoring` đã gộp vào `main` trên máy (chưa push). Hướng dẫn chạy và demo: `USAGE.md`.

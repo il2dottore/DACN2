@@ -48,7 +48,7 @@ def alarm_threshold(labels, probabilities, max_fpr=.01):
     return float(best)
 
 
-def load(source):
+def load(source, contracts=FEATURE_SETS):
     archive = ZipFile(source) if source.is_file() else None
     try:
         prefix = ""
@@ -72,7 +72,7 @@ def load(source):
         data = {}
         for partition in PARTITIONS:
             records = list(csv.reader(io.StringIO(read(partition + "-X.csv"))))
-            if not records or tuple(records[0]) not in FEATURE_SETS:
+            if not records or tuple(records[0]) not in contracts:
                 raise ValueError(partition + " X must contain exactly the 12 feature columns, optionally followed by the client columns")
             x = [tuple(map(float, record)) for record in records[1:]]
             targets = list(csv.reader(io.StringIO(read(partition + "-y.csv"))))
@@ -221,7 +221,12 @@ def main():
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file; existing reports are preserved")
-    report = audit(*load(args.input))
+    # audit() names columns by position, so it only reads layouts that start with FEATURES.
+    try:
+        loaded = load(args.input, (FEATURES, FEATURES + CLIENT_FEATURES))
+    except ValueError as error:
+        parser.exit(1, str(error) + "\n")
+    report = audit(*loaded)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2, allow_nan=False)

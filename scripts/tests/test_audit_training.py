@@ -2,6 +2,8 @@ import csv
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -60,6 +62,21 @@ class AuditTrainingTests(unittest.TestCase):
                                  changed["random_forest"]["all_features"]["scores"]["train"])
                 self.assertEqual(result["random_forest"]["all_features"]["validation_calibrated_attack_alarm"]["threshold"],
                                  changed["random_forest"]["all_features"]["validation_calibrated_attack_alarm"]["threshold"])
+
+    def test_cli_refuses_the_selected_contract_it_would_mislabel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            for part in audit_training.PARTITIONS:
+                file = root / (part + "-X.csv")
+                rows = file.read_text().splitlines()[1:]
+                file.write_text("\n".join([",".join(audit_training.SELECTED_FEATURES), *rows]) + "\n")
+            audit_training.load(root)  # training still reads it
+            run = subprocess.run([sys.executable, audit_training.__file__, str(root), str(root / "report.json")],
+                                 capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("feature columns", run.stderr)
+            self.assertFalse((root / "report.json").exists())
 
     def test_label_column_in_x_and_row_misalignment_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
