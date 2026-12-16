@@ -1,6 +1,6 @@
 # Quality baseline
 
-Recorded 2026-09-18; aligned with the DACN2 master plan on 2026-10-29. No application or automated enforcement exists yet. Existing quality requirements remain in force.
+Quality requirements for the DACN2 project. All of them remain in force.
 
 ## Standing rules
 - Do not commit secrets, leave implementation stubs in completed features, or silently swallow errors.

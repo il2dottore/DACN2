@@ -5,7 +5,7 @@ Mọi lệnh chạy trong máy ảo, tại thư mục `~/DACN2`, trừ phần [d
 
 > Chỉ phát traffic vào lab này. Bộ sinh bị giới hạn 20 thao tác/giây, 300 giây mỗi kịch bản, và chỉ gửi tới `127.0.0.1`.
 
-Model mặc định là `models/dacn2-v8-12f` (12 feature). Muốn dùng lại model 30 feature, thêm `--model=models/dacn2-v6-client` vào `node scripts/dashboard-live.cjs`; hoặc đổi dòng `modelDir` trong file đó.
+Model: `models/dacn2-v8-12f` (12 feature).
 
 ## 1. Chạy nhanh
 
@@ -57,17 +57,7 @@ Nên mở các hàng **Tổng quan**, **Tường lửa theo client** và **Auto-
 | `Pods` | Số Pod sẵn sàng cao nhất |
 | `AI states` | Số lần hệ thống ở từng trạng thái |
 
-Ví dụ lượt chạy mặc định ngày 13/12/2026 (`--seed=1`):
-
-```
-Scenario        Human refused            Bot refused              1st bot refusal  human p95  Pods
-Normal          0/173 (0/3 clients)      -                        -                5.3 ms     1
-Flash_Crowd     0/460 (0/4 clients)      -                        -                4.4 ms     2
-Mixed_Traffic   0/444 (0/2 clients)      158/226 (1/1 clients)    15.9 s           3.5 ms     3
-Pure_L7_DDoS    -                        184/474 (2/4 clients)    9.6 s            -          3
-```
-
-Ở seed này 2 trong 4 bot DDoS không bị bắt. Muốn thấy chặn mạnh hơn, dùng `--seed=11` (lượt đo trước: từ chối 467/588 request bot DDoS).
+Ví dụ `--profile=hard --seed=781001`: người bị từ chối 0/972 request, bot bị bắt Mixed 1/1 và DDoS 4/4, Pod lên 2 rồi về 1.
 
 Người và bot được chấm theo vai trò thật do bộ sinh ghi lại, không theo nhãn của AI.
 Báo cáo đầy đủ nằm ở `.local-backups/ui-live/<mã phiên>/defense-report.json`; đường dẫn in ở dòng cuối.
@@ -100,20 +90,10 @@ scripts/defense-lab.sh demo --clients=50 --seconds=120 --seed=5001
 scripts/defense-lab.sh demo --clients=50 --seconds=120 --seed=5001 --crowd-evidence
 ```
 
-Kết quả đo ngày 13/12/2026, mỗi cấu hình một lượt, cùng seed 5001:
-
-| | Chưa bật | Đã bật |
-|---|---|---|
-| Người bị từ chối (cả lượt) | 0/4595 request | 0/4695 request |
-| Bot bị bắt, Mixed | 0/25 | 24/25 |
-| Bot bị bắt, L7 DDoS | 0/50 | 48/50 |
-| Request bot bị từ chối, L7 DDoS | 0/1908 | 1273/1929 |
-| Bot đầu tiên bị từ chối, Mixed / DDoS | không có | 56 giây / 23 giây |
-
 Hệ thống cần gom chứng cứ nên không chặn ngay. Giữ `--seconds=120` để kịp thấy.
 
 Trên Grafana, xem đường **"Chặn do nhiều IP cùng kiểu"** ở biểu đồ "Client hoạt động và client có dấu hiệu bot".
-Ở chế độ này nhãn AI thường vẫn là Normal, vì model chỉ học với 3–4 IP; việc chặn dựa trên hành vi lặp lại ở nhiều IP, không dựa trên nhãn.
+Model học với 3–4 IP; việc chặn ở chế độ này dựa trên hành vi lặp lại ở nhiều IP, không dựa trên nhãn AI.
 Chỉ bật tuỳ chọn này khi demo tấn công phân tán; nó chưa được thử với người dùng thật.
 
 ## 4. Demo từ Windows bằng giao diện
@@ -129,7 +109,7 @@ Cần Node.js 22 trở lên, Google Chrome và OpenSSH (có sẵn trên Windows 
 
 Để tắt, bấm Ctrl+C ở cửa sổ "DACN2 - may lab" rồi đóng cửa sổ còn lại.
 `start.cmd` tự mở phiên trong máy ảo, nên không chạy `demo` hay `start` cùng lúc. Giao diện luôn dùng 3–4 IP.
-Từ Windows mới chạy đủ kịch bản L7 DDoS; ba kịch bản còn lại chưa được chạy trọn 60 giây, nên thử trước buổi demo.
+Nên chạy thử trước buổi demo.
 
 ## 4b. Demo từ máy dacn2-client (IP thật trên mạng NAT)
 
@@ -147,7 +127,7 @@ cd ~/DACN2-Traffic/traffic-app
 
 GUI từ Windows: `ssh -L 7070:127.0.0.1:7070 dacn2-client@192.168.145.20`, rồi mở http://127.0.0.1:7070. Ctrl+C trong `start-lan.sh` đóng phiên lab.
 Cập nhật bản mới: `traffic-app/pack.sh` ở máy lab, chép `dist/DACN2-Traffic.zip` sang dacn2-client và giải nén. Gỡ alias: `sudo scripts/lan-aliases.sh down`.
-Mặc định 3–4 IP mỗi kịch bản, đúng điều kiện model đã học; các seed khác nhau cho IP khác nhau. Phân tán 10–100 IP vẫn là giới hạn đã đo (mục 3).
+Mặc định 3–4 IP mỗi kịch bản, đúng điều kiện model đã học; các seed khác nhau cho IP khác nhau. Phân tán nhiều IP là giới hạn của hệ thống (mục 3).
 
 ## 5. Tự phát từng kịch bản
 

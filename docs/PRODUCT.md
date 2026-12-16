@@ -1,12 +1,12 @@
 # Định nghĩa sản phẩm DACN2
 
-Cập nhật: 29/10/2026. Nguồn: [master plan](../DACN2_PROJECT_MASTER_PLAN.md) §1–4, §6–7, [contract backend](API_CONTRACT.md) và các quyết định người dùng trong quá trình triển khai. Tiến độ thực tế ở [tracker](../tasks/current.md), bằng chứng phiên gần nhất ở [checkpoint](PROGRESS.md).
+Nguồn: [master plan](../DACN2_PROJECT_MASTER_PLAN.md) §1–4, §6–7, [contract backend](API_CONTRACT.md) và các quyết định người dùng trong quá trình triển khai. Tiến độ thực tế ở [tracker](../tasks/current.md), bằng chứng phiên gần nhất ở [checkpoint](PROGRESS.md).
 
 ## Bài toán và giá trị kỳ vọng
 
 Khi website có nhiều truy cập, nguyên nhân có thể là người dùng hợp lệ cùng đến (Flash Crowd), bot tấn công L7, hoặc cả hai. Chặn chỉ vì tổng request cao có thể ảnh hưởng người dùng thật; scale theo tổng request có thể dành tài nguyên cho bot.
 
-DACN2 hướng tới thu thập tín hiệu tại Go Gateway, phân loại trạng thái traffic bằng ML, dùng bằng chứng theo client để giới hạn/chặn, và scale backend K3s theo request thực sự được chuyển tiếp. Giá trị cần chứng minh: người dùng hợp lệ vẫn hoàn thành thao tác trong Mixed Traffic và hệ thống không tăng replica chỉ để phục vụ request đã bị từ chối. Đây là giả thuyết sản phẩm cần thực nghiệm; backend chạy local chưa chứng minh giá trị này.
+DACN2 hướng tới thu thập tín hiệu tại Go Gateway, phân loại trạng thái traffic bằng ML, dùng bằng chứng theo client để giới hạn/chặn, và scale backend K3s theo request thực sự được chuyển tiếp. Giá trị cần chứng minh: người dùng hợp lệ vẫn hoàn thành thao tác trong Mixed Traffic và hệ thống không tăng replica chỉ để phục vụ request đã bị từ chối. Giá trị này mới được kiểm tra trong lab với traffic do bộ sinh tạo ra.
 
 ## Người sử dụng và mức độ xác nhận
 
@@ -25,12 +25,12 @@ Luồng kiểm chứng hệ thống: chạy Normal làm baseline → Flash Crowd
 1. NestJS/PostgreSQL làm workload có ghi dữ liệu; bảo toàn trùng/capacity khi đồng thời.
 2. Go Gateway reverse proxy HTTPS, thu HTTP/TLS/H2, client evidence và cửa sổ 5 giây.
 3. Dataset lab tự thu với bốn lớp Normal, Flash_Crowd, Pure_L7_DDoS, Mixed_Traffic; tách phiên độc lập khi train/test.
-4. Model ưu tiên XGBoost, train trên Google Colab theo lựa chọn người dùng; FastAPI phục vụ inference với preprocessing nhất quán.
+4. Model ưu tiên XGBoost, chạy inference trong bộ điều khiển phòng thủ với cùng thứ tự feature khi train.
 5. Client scorer/policy cấu hình được, có timeout/fail-safe và rollback. Nhãn Mixed của toàn cửa sổ không tự xác định client nào là bot.
 6. Backend trên K3s, scale theo admitted RPS và năng lực một Pod đo thực tế, có giới hạn/cooldown.
 7. Prometheus/Grafana và script tái lập demo, kiểm tra sự cố, cleanup/recovery.
 
-Mục tiêu 12 features, bao gồm JA4/Akamai H2, được giữ nguyên. Master plan có sự chưa nhất quán giữa phạm vi MVP và P1; việc chấp nhận ít feature hơn là câu hỏi mở, không phải quyết định trong tài liệu này. Phải chốt FEATURE_SPEC trước thu thập đại trà và ghi rõ thiếu capture.
+Model dùng 12 feature mô tả ở [FEATURE_SPEC](FEATURE_SPEC.md).
 
 ## Ngoài lát cắt hiện tại
 
@@ -41,18 +41,15 @@ Mục tiêu 12 features, bao gồm JA4/Akamai H2, được giữ nguyên. Master
 
 ## Thành công được hiểu như thế nào
 
-Lát cắt backend đạt khi đọc được dữ liệu, đăng ký được một lần, lỗi có phản hồi rõ, và đồng thời/rollback không làm sai số chỗ. Phần này đã có bằng chứng local theo checkpoint; chi tiết test ở [REQUIREMENTS.md](REQUIREMENTS.md).
+Lab đạt khi tái lập được phân loại bốn lớp, hành vi chặn theo client, bảo toàn thao tác hợp lệ và scale/cooldown theo admitted traffic. Số đo hiện có ở [PROGRESS](PROGRESS.md).
 
-Lab đạt khi tái lập được phân loại bốn lớp, hành vi chặn theo client, bảo toàn thao tác hợp lệ và scale/cooldown theo admitted traffic; có dữ liệu, artifacts, logs, metrics và kiểm thử sự cố thực. Chưa đạt ở thời điểm tài liệu này.
-
-Các KPI trong kế hoạch (Macro F1 >95%, FPR ≤2%, inference <10 ms/window đã tổng hợp, scale 1→5 Pod trong 4 giây) là mục tiêu tham chiếu chưa đo. FPR phân loại và tỷ lệ người dùng hợp lệ bị chặn phải báo cáo riêng. Không dùng KPI mô hình thay cho bằng chứng người dùng hoàn thành giao dịch.
+Các KPI trong kế hoạch (Macro F1 >95%, FPR ≤2%, inference <10 ms/window đã tổng hợp, scale 1→5 Pod trong 4 giây) là mục tiêu tham chiếu. FPR phân loại và tỷ lệ người dùng hợp lệ bị chặn phải báo cáo riêng. Không dùng KPI mô hình thay cho bằng chứng người dùng hoàn thành giao dịch.
 
 Production release và project completion có thêm yêu cầu deploy/recovery, người dùng thật hoàn thành luồng và feedback theo [CONSTRAINTS.md](../CONSTRAINTS.md). Không suy ra các kết quả này từ demo lab.
 
 ## Giả định và câu hỏi còn mở
 
-- Topology Linux/K3s khả thi với Windows, RAM khoảng 16 GB và Docker khoảng 8 GB cần xác minh trước cài đặt; training Colab không giải quyết giới hạn local lab.
 - Chưa có xác thực người dùng: studentCode là input giả lập, không phải danh tính đáng tin. Trước triển khai qua mạng phải thiết kế auth và ranh giới truy cập.
-- Chưa xác nhận ngân sách, phân công/thời gian thực tế, tiêu chuẩn nghiệm thu và yêu cầu đủ 12 features.
+- Chưa xác nhận ngân sách, phân công/thời gian thực tế, tiêu chuẩn nghiệm thu.
 - Report.pdf chưa được đối chiếu độc lập trong lần trích xuất này; nguồn trực tiếp là master plan, code/contract và checkpoint.
 - Các câu hỏi và công việc còn lại được theo dõi tại tracker, không tạo backlog riêng trong tài liệu này.

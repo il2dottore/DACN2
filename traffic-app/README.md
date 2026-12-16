@@ -18,8 +18,8 @@ Chrome và Node chạy trên máy host. Traffic đi qua SSH tunnel tới relay (
 và gán cho mỗi client một địa chỉ nguồn `127.0.x.y`. TLS không bị giải mã giữa đường, nên JA4 và HTTP/2 là của máy host.
 Không cổng nào mở ra mạng LAN. Các giới hạn cũ được giữ: tối đa 20 thao tác/giây, 300 giây, mỗi lúc một lượt chạy.
 
-Số IP cố định 3–4 (tuỳ seed), đúng điều kiện mô hình đã học. Tấn công chia ra 10–100 IP là giới hạn đã đo của hệ thống (`docs/PROGRESS.md`);
-đo lại trong máy ảo bằng `scripts/defense-lab.sh demo --clients=N`, thêm `--crowd-evidence` để bật dấu hiệu liên IP.
+Số IP cố định 3–4 (tuỳ seed), đúng điều kiện model đã học. Tấn công chia ra nhiều IP có thể lọt;
+thử trong máy ảo bằng `scripts/defense-lab.sh demo --clients=N`, thêm `--crowd-evidence` để bật dấu hiệu liên IP.
 
 Dừng khẩn cấp: nút **Dừng**, hoặc `node scripts/generate-traffic.cjs stop` trong máy ảo. Mất kết nối thì relay tự cắt sau 15 giây.
 Bằng chứng mỗi lượt nằm trong máy ảo: `.local-backups/defense-tests/traffic/traffic-*/`.

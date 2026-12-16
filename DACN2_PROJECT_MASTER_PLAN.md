@@ -3,21 +3,19 @@
 > **Đồ án chuyên ngành 2 (DACN2) — Product-first implementation plan**  
 > **Tên đề tài gốc:** *An Autonomous Cyber-Defense Framework Using Golang Ingress Telemetry and Machine Learning for Distinguishing Layer-7 DDoS from Flash Crowds on Kubernetes*  
 > **Tên ngắn:** Hệ thống phòng thủ L7 DDoS tự động bằng Go Gateway, AI và Kubernetes  
-> **Phiên bản kế hoạch:** 1.1 — 29/10/2026 (đồng bộ tài liệu; chưa thay đổi kiến trúc/KPI)  
+> **Phiên bản kế hoạch:** 1.1   
 > **Tài liệu nguồn:** `Report.pdf` (Preliminary Report, 5 trang, VKU)  
-> **Trạng thái triển khai thực tế:** **CHƯA XÁC MINH**. Đây là kế hoạch, không phải báo cáo đã hoàn thành.
+> **Trạng thái triển khai thực tế:** xem `tasks/current.md`. File này là kế hoạch, không phải bằng chứng hoàn thành.
 
 ---
 
 
-## Trạng thái và quy ước sau rà soát 29/10/2026
+## Quy ước
 
-- Đây là kế hoạch, không phải bằng chứng triển khai. Workspace được kiểm tra có tài liệu và Git metadata; chưa thấy mã ứng dụng, manifests, tests, CI, dataset hoặc model artifacts. Chưa audit đầy đủ runtime/phần cứng; M0 vẫn chưa hoàn thành.
-- File master plan canonical nằm tại gốc: `DACN2_PROJECT_MASTER_PLAN.md`. Tracker duy nhất: `tasks/current.md`; quyết định: `docs/ARCHITECTURE.md`; checkpoint: `docs/PROGRESS.md`. Không tạo bản master plan trong docs hoặc tracker song song.
-- Skill routing theo M0–M6 nằm trong `docs/SKILL_ROUTING.md`: API/security/observability bắt đầu từ thành phần đầu tiên; benchmark năng lực một Pod từ M1. Danh sách là routing index, chưa phải skill pack đã cài; revision upstream chưa được pin.
-- **Câu hỏi mở về scope:** 12 features xuất hiện ở MVP/M1–M2 nhưng hoàn thiện capture được xếp P1 tại §7. Giữ nguyên mục tiêu 12 feature, ghi GAP nếu thiếu và xác nhận yêu cầu nghiệm thu trước khi chấp nhận phạm vi rút gọn; cập nhật này không tự giải quyết thay người dùng/giảng viên.
-- **Câu hỏi mở về nghiệm thu:** demo lab tái lập là đầu ra mô tả trong kế hoạch. Production deployment và kiểm chứng với người dùng thật vẫn là các tiêu chuẩn riêng chưa đạt trong `CONSTRAINTS.md`; cần xác nhận phạm vi nghiệm thu học phần, không đánh đồng demo với các tiêu chuẩn đó.
-- Lịch và phân công trong Report là tham chiếu; phải kiểm tra nguồn lực/ngày còn lại thực tế. Nội dung Report.pdf chưa được đối chiếu độc lập trong lượt cập nhật Markdown này.
+- Đây là kế hoạch; bằng chứng thực hiện nằm trong `docs/PROGRESS.md`, công việc trong `tasks/current.md`, quyết định trong `docs/ARCHITECTURE.md`.
+- Model của hệ thống là `models/dacn2-v8-12f` (12 feature ở §3.2).
+- Demo lab tái lập là đầu ra của kế hoạch; production và người dùng thật là tiêu chuẩn riêng trong `CONSTRAINTS.md`.
+
 ## 0. HƯỚNG DẪN BẮT ĐẦU CHO CODING AGENT (ĐỌC TRƯỚC)
 
 Bạn là coding agent triển khai một **đồ án phần mềm hoạt động thực tế**, **không phải** dự án thuần nghiên cứu. Mục tiêu là có sản phẩm chạy từ đầu đến cuối, kiểm thử được và demo được. Không dành phần lớn thời gian cho literature review, so sánh học thuật hoặc nhiều baseline ML nếu không cần thiết.
@@ -178,24 +176,24 @@ Sản phẩm cần minh họa được rằng:
 
 Một mô hình chỉ dự báo `Mixed_Traffic` **không thể tự chỉ ra chính xác IP nào là bot**. Client Scorer cần dùng bằng chứng bổ sung và đo false positives độc lập.
 
-### 3.2. 12 feature mục tiêu trong `Report.pdf`
+### 3.2. 12 feature của model
 
-| # | Tên logic | Ký hiệu trong báo cáo | Ý nghĩa |
-|---|---|---|---|
-| 1 | `r_no_grease` | `Rno-grease` | Tỷ lệ client/request thiếu TLS GREASE |
-| 2 | `rho_ja4` | `ρJA4` | Tỷ lệ JA4 duy nhất trên số IP client duy nhất |
-| 3 | `m_cross` | `Mcross` | Tỷ lệ User-Agent không phù hợp với TLS/H2 fingerprint |
-| 4 | `s_mux` | `S̄mux` | Số HTTP/2 streams trung bình mỗi TCP connection |
-| 5 | `h_ip` | `H(IP)` | Shannon entropy phân bố IP |
-| 6 | `h_uri` | `H(URI)` | Shannon entropy phân bố base endpoint URI |
-| 7 | `h_query` | `H(Query)` | Shannon entropy query string |
-| 8 | `r_static` | `Rstatic` | Tỷ lệ request tài nguyên tĩnh |
-| 9 | `r_ip` | `r̄IP` | Request trung bình mỗi IP hoạt động trong cửa sổ |
-| 10 | `iat` | `IAT` | Khoảng cách request liên tiếp trung bình mỗi client |
-| 11 | `l_markov` | `LMarkov` | Log-likelihood chuỗi điều hướng theo mô hình Markov |
-| 12 | `t_up` | `T̄up` | Latency phản hồi backend trung bình |
+| # | Tên | Ý nghĩa |
+|---|---|---|
+| 1 | `r_no_grease` | Tỷ lệ request từ kết nối TLS không có GREASE |
+| 2 | `h_query` | Entropy query string |
+| 3 | `r_ip` | Request mỗi giây trên một IP |
+| 4 | `l_markov` | Mức phù hợp của trình tự truy cập với người dùng bình thường |
+| 5 | `t_up` | Thời gian backend phản hồi trung bình |
+| 6 | `client_min_rest` | Khoảng nghỉ dài nhất của IP ít nghỉ nhất |
+| 7 | `client_min_gap_cv` | Độ dao động nhịp của IP đều nhất |
+| 8 | `client_min_unique_query_per_query` | Tỷ lệ query không trùng, IP thấp nhất |
+| 9 | `client_min_repeat_route` | Tỷ lệ gọi lại cùng route, IP thấp nhất |
+| 10 | `client_max_pause_fraction` | Tỷ lệ khoảng nghỉ trên 0,5 giây, IP cao nhất |
+| 11 | `client_max_unique_query_per_request` | Tỷ lệ query mới trên request, IP cao nhất |
+| 12 | `client_max_repeat_route` | Tỷ lệ gọi lại cùng route, IP cao nhất |
 
-**Bắt buộc trước khi thu thập đại trà:** Viết `docs/FEATURE_SPEC.md` nêu với mỗi feature: nguồn event, công thức, đơn vị, phạm vi hợp lệ, cách xử lý mẫu số bằng 0, mất kết nối, HTTP/1.1 không có H2, thiếu JA4, buffer đầy và timestamp. Bảng trên là **đặc tả cấp ý tưởng từ Report**, chưa thay cho công thức triển khai và test.
+Công thức, đơn vị và cách xử lý thiếu dữ liệu: `docs/FEATURE_SPEC.md`.
 
 **Quy tắc chất lượng:**
 
@@ -211,23 +209,23 @@ Một mô hình chỉ dự báo `Mixed_Traffic` **không thể tự chỉ ra ch�
 
 ```json
 {
-  "schema_version": "traffic-lab.v2",
+  "schema_version": "traffic-window.v2",
   "session_id": "session_001",
   "window_start": "2026-10-29T10:00:00Z",
   "window_end": "2026-10-29T10:00:05Z",
   "features": {
     "r_no_grease": null,
-    "rho_ja4": null,
-    "m_cross": null,
-    "s_mux": null,
-    "h_ip": null,
-    "h_uri": null,
     "h_query": null,
-    "r_static": null,
     "r_ip": null,
-    "iat": null,
     "l_markov": null,
-    "t_up": null
+    "t_up": null,
+    "client_min_rest": null,
+    "client_min_gap_cv": null,
+    "client_min_unique_query_per_query": null,
+    "client_min_repeat_route": null,
+    "client_max_pause_fraction": null,
+    "client_max_unique_query_per_request": null,
+    "client_max_repeat_route": null
   },
   "metrics": {
     "rps_total": null,
@@ -313,7 +311,7 @@ replicas = max(1, min(5, requested_replicas))
 
 ## 5. LỘ TRÌNH TRIỂN KHAI 6 TUẦN (GIỮ MỐC BÁO CÁO)
 
-> Lịch gốc: 19/10/2026–04/12/2026. Ngày soạn kế hoạch là 29/10/2026 (đang ở tuần 2 theo lịch gốc). **Chưa xác minh tiến độ hiện có**; agent cần audit trước rồi cập nhật lại ngày nếu cần, không được giả định tuần 1 đã hoàn thành.
+> Lịch gốc trong Report: 19/10/2026–04/12/2026. Trạng thái thực tế xem `tasks/current.md`.
 
 ### M0 — Khảo sát, bootstrap và thiết lập quy tắc dự án (thực hiện ngay)
 
@@ -339,7 +337,7 @@ replicas = max(1, min(5, requested_replicas))
 
 **DoD:** Có thể gọi API qua Gateway tới 1 backend Pod; telemetry cơ bản ghi đúng, có bằng chứng TLS/HTTP2 capture hoặc blocker được ghi rõ. `C` đo được, không lấy 45 req/s làm hằng số mặc định.
 
-**MVP fallback nếu thiếu thời gian:** Đảm bảo reverse proxy + HTTP events trước; JA4/H2 phải được tiếp tục hoàn thiện trước khi khẳng định dataset 12 features đã sẵn sàng.
+**MVP fallback nếu thiếu thời gian:** Đảm bảo reverse proxy + HTTP events trước, sau đó JA4/H2.
 
 ### Tuần 2 — 27/10–03/11 | M2: Collector + tạo dataset 4 lớp
 
@@ -435,12 +433,12 @@ replicas = max(1, min(5, requested_replicas))
 
 ### P1 — Quan trọng nếu còn đủ nguồn lực
 
-- Thu thập đủ 12 feature đã xác minh, bao gồm JA4/Akamai H2 theo đúng đặc tả.
+- Thu thập JA4/Akamai H2 đúng đặc tả.
 - GroupKFold theo phiên, phân tích chi tiết FPR và dữ liệu Mixed.
 - Nâng chất lượng phát hiện botnet phân tán bằng behavioral/coordination signals.
 - Hardening hơn cho auth, log retention, fail-safe, observability.
 
-> **Lưu ý:** 12 features là mục tiêu kỹ thuật của Report. Nếu chưa thu thập đủ thì không được tuyên bố model “12-feature” đã đạt; phải đánh dấu GAP, giải thích nguyên nhân và lên kế hoạch bổ sung.
+> **Lưu ý:** 12 feature của model (§3.2) không trùng hoàn toàn bộ 12 feature trong `Report.pdf`; báo cáo nộp phải mô tả đúng bộ ở §3.2.
 
 ### P2 — Mở rộng, không chặn tiến độ sản phẩm
 

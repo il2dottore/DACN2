@@ -1,30 +1,17 @@
 # DACN2 skill routing
 
-Updated: 2026-10-29. Scope: [master plan](../DACN2_PROJECT_MASTER_PLAN.md); actual work: [current task](../tasks/current.md).
+Scope: [master plan](../DACN2_PROJECT_MASTER_PLAN.md); actual work: [current task](../tasks/current.md).
 
 Source: [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). This is a routing index, not an installed pack. A listed workflow is not automatically available or applied.
 
 ## Availability and provenance
 
-- Historical setup (2026-09-18) records reading idea-refine, spec-driven-development, and constraint-driven-development; no immutable revision was recorded.
-- The 2026-10-29 review inspected source-driven-development, security-and-hardening, api-and-interface-design, planning-and-task-breakdown, observability-and-instrumentation, and performance-optimization on upstream main. This was a selective review, not an audit of every skill or a pinned implementation baseline.
-- M1-05c adoption (2026-10-30): immutable revision `eb07f19f52c2669f2364897aaa293e2aaddd7b1c`, `skills/incremental-implementation/SKILL.md` and supporting `references/definition-of-done.md`, retrieved from the upstream raw URLs at that SHA. Applies incremental implementation/verification; project instructions govern commits and acceptance (no automatic commit/push or additional permission gate). Never silently upgrade adopted guidance.
-- M1-05d adoption (2026-10-30): same immutable revision, `skills/planning-and-task-breakdown/SKILL.md`; supporting `references/definition-of-done.md` already read. Planning only; map plan/tasks to `tasks/current.md` and technical decisions to `docs/ARCHITECTURE.md`. No duplicate tracker, new approval gate or agent delegation. Other workflows remain unadopted.
-- M1-06 (2026-10-30): `skills/performance-optimization/SKILL.md` at the same immutable revision; applies measure-first/same-conditions/repeats/variance only. No optimization, new monitoring infrastructure, RUM or generic web budgets in this lab baseline. Measurement contract in FEATURE_SPEC; evidence in ARCHITECTURE/PROGRESS/current tracker.
-- M1-FIX01 (2026-10-30): `skills/test-driven-development/SKILL.md` at the same immutable revision. User evidence diagnosed first; actual child-process regression failed on original generic exit message, then passed after cause/RAM/evidence propagation and credential redaction. No service startup or extra approval gate.
+- Skills come from `https://github.com/addyosmani/agent-skills`, pinned at `eb07f19f52c2669f2364897aaa293e2aaddd7b1c`.
 - Retrieve only relevant files from `https://raw.githubusercontent.com/addyosmani/agent-skills/<commit-sha>/skills/<name>/SKILL.md`; preserve relative supporting-reference paths.
-- No skills were installed by this documentation update. If retrieval fails, disclose the gap and use existing project guidance where sufficient; do not claim the skill was applied.
-
-- CLEAN-02 (2026-11-01): `skills/code-simplification/SKILL.md` at the same
-  immutable eb07f19f52c2669f2364897aaa293e2aaddd7b1c pin retrieved/read via web.
-  Applied behavior-preserving mock-branch removal and scoped organization.
-  Existing project instructions govern commits and approvals.
+- If retrieval fails, disclose the gap and use existing project guidance; do not claim the skill was applied.
+- Project instructions override skill defaults on commits and approvals.
 
 ## Loading protocol and document mapping
-
-UI-01 (2026-10-31) reused incremental-implementation at pinned eb07f19f52c2669f2364897aaa293e2aaddd7b1c;
-raw skill retrieval succeeded via HTTPS shell after web cache miss. Applied scoped
-frontend verification; project instructions override skill automatic commits.
 
 1. Read tasks/current.md, relevant master-plan sections, and CONSTRAINTS.md. Identify task type, acceptance criteria, and verification before coding.
 2. Normally load 1–3 workflows per task, sequentially by phase. Routes below are alternatives/phases, not a requirement to load every listed workflow together.

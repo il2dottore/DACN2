@@ -1,140 +1,17 @@
 # Lab API contracts — backend and Gateway
 
-## Traffic relay — 2026-12-13
-
-`127.0.0.1:18447`, header `X-DACN2-Relay: 1`, JSON. Errors: `{error}` with 400, 403, 404, 409 or 413.
-
-| Call | Purpose |
-|---|---|
-| `GET /session` | Lab token, course IDs, certificate, SPKI and clock (`now`) |
-| `GET /status?run=ID` | Heartbeat, stop request, last controller decision |
-| `POST /run` `{id, args}` | Reserve the lab; `args` are `generate-traffic.cjs` arguments |
-| `POST /calibrate` `{id, clients, engines}` | Register client stacks before the scenario |
-| `POST /finish` `{id, state, started_at, ended_at, records, counts}` | Store evidence, return the score |
-| `CONNECT 127.0.0.1:18444` + `X-DACN2-Source` | Byte tunnel from one of the run's addresses |
-
-## Training telemetry v2 — 2026-11-08
-
-Additive Gateway request event schema_version=2 retains v1 fields for UI/history.
-`query_hash` is `none` for a captured empty query or a per-process HMAC-SHA256
-digest of the exact encoded query; oversized queries produce null. The random
-key is not logged. `query_group` remains legacy and is not a v2 entropy input.
-`upstream_response_ms` measures RoundTrip entry to observed body EOF; it is null
-for incomplete/error reads. `upstream_headers_ms` is retained as a different
-measurement. V2 CSV converts response timing and IAT to seconds.
-
-`gateway_h2_stream` schema_version=2 records connection_id, stream_id,
-started_at and status. HEADERS on a new increasing odd stream ID emits opened;
-trailers do not open streams. A constant-memory passive observer counts frame
-headers without retaining payloads; Go remains the validating protocol owner.
-Invalid/capacity states are explicit, with100k stream cap per connection. These
-are observed stream starts, not instantaneous active concurrency or proof that
-every stream completed a valid request. s_mux includes observed preflight streams
-on selected browser connections. Generator attribution excludes other connections.
-
-The opt-in test traffic boundary additionally permits only fixed `/lab/page`,
-`/lab/assets/app.css`, `/lab/assets/app.js`, `/lab/assets/icon.svg`, owned course
-detail reads and bounded course queries. Existing exact origin/token/method/body,
-concurrency and rate limits remain. Ordinary demo mode has no lab asset/query
-exception. Assets have gateway_local outcomes and do not fake backend timing.
-
-Dataset v2 has generator_ground_truth labels plus per-window role checks.
-Interrupted/error/unjoined runs cannot be labelled; Mixed requires both roles
-within the window. Source hashes bind events/ground truth and new profile files.
-Training preparation derives source-group splits before fitting a Normal-only
-Markov reference. Training X never contains IDs, labels, engine or ground truth.
-
-## UI-03c additive dashboard contract — 2026-11-01
-
-The local dashboard runner defaults to persistent `dacn2`; it reuses existing
-canonical courses and keeps registrations on shutdown. `--test-db` retains the
-old disposable QA lifecycle. Direct Gateway session auth/CORS/allowlisted IDs
-and request API remain unchanged; backend `.env` is not modified.
-
-Local snapshot schema1 adds `database: dacn2|dacn2_test`, `persistent: boolean`;
-`backendMode` is `native-demo-db` or `native-test-db`. Connection fields add nullable
-`ja4_r`, `ja4_o`, `ja4_ro`; H2 adds nullable `text`, `settings[{id,value}]`,
-`windowIncrement`, `priorities[{stream_id,dependency,exclusive,weight}]`,
-`headersPriority`, `pseudoHeaders`. Raw JA4 strings are bounded to8192chars,
-original hash100, Akamai text4096; arrays capped64settings/32priorities/16pseudo
-names. Only validated allowlisted properties are exposed. Null means unavailable;
-0 and [] preserve actual observations. No new model-feature/window/CSV API.
-
-
-Updated: 2026-10-30. Backend contract and Gateway M1-04 health/event behavior
-are implemented and verified locally. User Gateway restart is needed to load
-the new source; execution evidence and scope limits are at the end.
-
 ## Boundary and identity
 
-### UI-03b direct browser addition (2026-10-31)
-
-User authorized minimal Gateway CORS and fingerprint correlation changes. Existing
-backend routes/business logic remain unchanged. gateway_request schema_version1
-adds `protocol` (HTTP/1.0,HTTP/1.1,HTTP/2.0 or unknown), now19fields. Earlier18field
-examples/verification below are historical. Consumers tolerate additive fields.
-
-New `gateway_tls` JSON schema1 has connection_id and ja4/ja4_r/ja4_o/ja4_ro;
-new `gateway_h2` JSON schema1 contains the existing H2 observation fields with
-connection_id. Both use the listener's same ID as request events; IDs scoped to
-Gateway process/session. TLS event is ClientHello observation, not authentication
-or proof handshake succeeded; H2 status and per-request protocol are separate.
-Legacy text diagnostics retained. No TLS key/header/body added to JSON events.
-
-Optional browser lab mode configured together by DACN2_BROWSER_ORIGIN (only
-http://127.0.0.1:5173), DACN2_BROWSER_TOKEN (64hex ephemeral session capability),
-DACN2_BROWSER_COURSE_IDS (1–10 owned positive IDs). All absent disables mode.
-Invalid/partial config fails without printing values. No production auth claim:
-local Windows user/processes remain trusted. Token is in local page metadata,
-never logs/argv/source; removed before forwarding to backend.
-
-In lab mode: direct browser GET /courses and POST /courses/:id/registrations
-require exact Origin and X-DACN2-Session. Writes only owned IDs, JSON studentCode,
-1KiB/4s read bound,30actions/10s and8inflight. No arbitrary routes/query targets.
-Only GET /health,/gateway/health allowed without Origin for supervisor checks.
-Preflight OPTIONS validates origin/method/header allowlist and returns204 locally,
-no upstream; not counted as workload completion. Lab refusals are local boundary
-errors, not bot-blocking policy evidence.400/403/404/405/413/415/429 retain no body
-input. CORS exposes X-Request-ID/X-DACN2-Connection-ID/X-DACN2-Protocol, no wildcard
-origin/credentials. Actual response includes connection ID and request protocol.
-The fixture/rate restrictions apply only in opt-in lab mode; native/K3s defaults
-preserve their previous behavior. More detail: DASHBOARD_DATA_MAPPING.md UI-03b.
-
-UI-03 adds a separate local development adapter, not new Gateway/backend routes.
-Its concrete endpoints, origin/header/target limits and SSE schema are in
-[DASHBOARD_DATA_MAPPING.md](DASHBOARD_DATA_MAPPING.md#ui-03-current-implementation-override--2026-10-31).
-Existing service contract below is unchanged. UI demo mode uses native NestJS with
-owned fixtures in dacn2_test; does not claim current K3s observation or browser JA4.
-
-The backend is an isolated lab workload. `studentCode` is a caller-supplied synthetic participant identifier, not a verified student identity. No real student data, account authentication, or production authorization is implemented. Bind the local server to loopback. Before networked deployment, explicitly design trusted identity/authorization and network access controls; gateway bot detection is not authentication.
+The backend is an isolated lab workload. `studentCode` is a caller-supplied synthetic participant identifier, not a verified
+student identity. No account authentication or production authorization is implemented. Before networked deployment, design
+trusted identity/authorization and network access controls; bot detection is not authentication.
 
 ## Read operations
 
-### K3s lab boundary and probe semantics (M1-05g)
+### K3s boundary and probes
 
-The verified backend Deployment runs one trusted lab replica in `dacn2-lab`.
-Container HOST0.0.0.0 is necessary for Service access; host exposure remains
-only Docker127.0.0.1:13000→NodePort30080, with Kubernetes API127.0.0.1:16443.
-Cluster Pods and the local Windows account/Docker administrators are trusted lab
-operators, not authenticated end users. No public/LAN publication or external
-user access is authorized by this deployment. Caller studentCode remains a lab
-identifier; forwarding headers are not identity or authorization. No namespace
-RBAC grant or service-account token is given to the backend Pod.
-
-`/health` reports process HTTP liveness, not ongoing DB availability. An unprivileged
-DNS-wait initContainer precedes app startup; the app establishes a DB connection
-before listen. Startup/readiness/liveness probes use this existing endpoint.
-Readiness later remaining200 during a DB outage is a
-known limit; no DB-readiness or production availability claim. Successful
-`/courses` and detail smoke must separately establish current DB connectivity.
-
-DB password is created as a namespace-local Secret through kubectl stdin from
-ignored backend/.env, referenced with secretKeyRef; no real password in tracked
-YAML, arguments, logs or example files. The local cluster datastore retains that
-Secret, and its admin kubeconfig/Docker access can retrieve it: base64 storage is
-not encryption. Keep admin artifacts private; no production secret-store claim.
-Only scoped lab app credentials are used. Existing WindowsPG route has sslfalse,
-limited to the controlled local lab; no remote TLS guarantee.
+Only this node reaches the backend Pod (NetworkPolicy). `/health` reports process liveness, not database availability;
+verify database connectivity with `GET /courses`. The database password is a namespace Secret; base64 is not encryption.
 
 - `GET /health`: 200 with service status.
 - `GET /courses`: 200, array of `{ id, code, name, capacity, registeredCount, availableSeats }`.
@@ -175,12 +52,9 @@ E2E uses `dacn2_test`, separate from `dacn2`; Jest setup selects it before loadi
 
 E2E creates unique synthetic courses and removes only those rows and dependent registrations in `afterAll`. Do not run E2E against a database containing valuable data. Existing read tests use the seeded CS101 course.
 
-## Gateway M1-04 — contract v1 (implemented locally)
+## Gateway
 
-Implemented by gateway/telemetry.go and main.go (M1-04b). Listener remains local HTTPS
-127.0.0.1:8443. No inference, rate limiting, metrics exporter or database writes
-are introduced by this contract. Request telemetry is separate from the existing
-TLS/JA4 and H2 observation messages.
+Listener is HTTPS, loopback by default (`127.0.0.1:8443`).
 
 ### Gateway-owned health
 
@@ -216,7 +90,7 @@ TLS/JA4 and H2 observation messages.
   that connection's H2 observation. Obtain it from server connection context;
   missing context is null, not zero or a fabricated IP-derived ID.
 - IDs are local process identifiers; no cross-process/global client identity claim.
-  This slice does not retrofit JA4 log correlation or create a client/session store.
+  TLS and H2 events carry the same `connection_id`.
 
 ### Request completion JSON event
 
@@ -262,7 +136,7 @@ Required fields (nullable fields are present as null when unknown):
 - `outcome`: `gateway_local`, `upstream_response`, `proxy_error`, `client_canceled`,
   `response_aborted` or `handler_panic`; `error_code`: null or enum below.
 
-Illustrative event, not execution evidence; numbers are example values:
+Illustrative event; numbers are example values:
 
 ```json
 {
@@ -290,8 +164,7 @@ Illustrative event, not execution evidence; numbers are example values:
 ### Proxy errors, aborts and privacy
 
 - Default behavior remains bounded proxy-to-backend: upstream response-header
-  timeout5s, existing server header/idle limits. This slice does not claim a total
-  request/body timeout or add automatic retries.
+  timeout5s, existing server header/idle limits. There is no total request/body timeout and no automatic retry.
 - If RoundTrip fails before final response headers, current Gateway502 behavior
   remains when writing a response is still possible. Never manufacture upstream200.
 - Classification precedence: canceled request context → client_canceled;
@@ -315,69 +188,36 @@ Illustrative event, not execution evidence; numbers are example values:
   content. Peer IP is restricted lab metadata, not an authenticated person or a bot
   verdict; shared IP/NAT can represent multiple clients.
 
-### Acceptance before marking M1-04 implemented
+### Additional request fields and events
 
-- Gateway health GET/HEAD200/other405 works with backend offline and never calls
-  RoundTrip. Backend `/health` continues proxying, failing502 when backend is down.
-- H1/H2 proxy bodies/status remain correct; streaming/flush and optional response
-  operations used by reverse proxy retain behavior after response-writer wrapping.
-- Exactly one event and matching generated IDs, including concurrent H2 requests,
-  separate IDs on a reused connection and shared H2 connection_id correlation.
-- Tests cover spoofed forwarding/request-ID headers, IPv4/IPv6/invalid peer,
-  known/unknown/sensitive-query paths, HEAD/no-body, upstream4xx/5xx, refused
-  connection, timeout, cancellation, partial response and abort/panic paths.
-- Record actual committed status/bytes and bounded nonnegative latency; don't assert
-  fragile exact timing. No request-local metadata retained after request completion.
-- stdout JSON event emission is synchronous like existing console logging, with no
-  new unbounded queue/client map. Output blocking can affect latency; no throughput
-  or lossless-persistence claim. Future bounded export/drop accounting is a later task.
-- Run gofmt/vet/full Go tests/race/build and controlled local smoke, then update
-  evidence. Contract-only M1-04a did not prove runtime behavior; M1-04b evidence follows.
+- `gateway_request` also carries `protocol` (HTTP/1.0, HTTP/1.1, HTTP/2.0, unknown), `ua_family` (chromium, firefox, safari,
+  node, unknown), `upstream_headers_ms`, `upstream_response_ms` (RoundTrip to body EOF; null when incomplete), `query_hash`
+  (`none` or per-process HMAC-SHA256; null when oversized), `query_group` (none, present) and `is_static`.
+- `gateway_tls`: `connection_id`, `ja4`, `ja4_r`, `ja4_o`, `ja4_ro`, `has_grease`. It records a ClientHello, not a completed handshake.
+- `gateway_h2`: `connection_id`, status, SETTINGS, window increment, priorities, pseudo-header order, `akamai`.
+- `gateway_h2_stream`: `connection_id`, `stream_id`, `started_at`, `status`. Observed stream starts, not concurrency.
 
-### M1-04b verification — 2026-10-30
+## Browser lab mode
 
-- Implemented telemetry.go, telemetry_test.go and main.go wiring. JSON request
-  events are written on stdout without the normal logger's timestamp prefix.
-- gofmt/vet/full Go tests/race/build PASS. Additional streaming-delivery and
-  real client-cancellation tests subsequently passed with race detector.
-- Tests use fake transports and real isolated HTTP/TLS loopback servers. H1/H2
-  reuse/concurrent requests retain unique IDs and connection_id/H2 correlation;
-  forwarding/request-ID spoofing, routes/IPv6/invalid-peer/privacy, statuses,
-  timeout/refusal/cancel/body abort/panic/partial write/HEAD/103 and flush covered.
-- Compiled source copy (only listen/upstream port changed) smoke: localGET/HEAD200,
-  POST405, proxy200, backend-down local200/proxy502, backend recovery200. Exactly8
-  completion events, trusted IDs/peer and no sensitive query/header strings.
-- Evidence ignored .local-backups/telemetry-smoke-1793351019191/result.json,
-  gateway.stdout.log/gateway.stderr.log. Test Gateway18443/backend were stopped;
-  user's8443/3000/DB untouched. TLS keylogging disabled for smoke child.
-- No performance/load/production/cluster claim. Normal course/health HTTP request
-  response scope tested; upgraded protocol tunnels and detached/hijacked-connection
-  byte accounting are not validated. response_bytes counts body writes through the
-  wrapped response writer, not raw writes after a connection is hijacked.
-# M2 additive telemetry fields — 2026-11-06
+Enabled only when `DACN2_BROWSER_ORIGIN` (`http://127.0.0.1:5173`), `DACN2_BROWSER_TOKEN` (64 hex, per session) and
+`DACN2_BROWSER_COURSE_IDS` (1–10 IDs) are all set. Requests require that exact Origin and `X-DACN2-Session`; writes only to the
+listed courses, 1 KiB / 4 s body bound, 30 actions per 10 s (300 with `DACN2_TRAFFIC_LAB=1`), 8 in flight. The traffic lab also
+serves `/lab/page` and `/lab/assets/*` at the Gateway. The token is never logged and is stripped before forwarding.
 
-Opt-in DACN2_TRAFFIC_LAB=1 raises only the existing browser-lab action ceiling
-from30to300per10seconds. Exact Origin/token/route/body checks and8inflight ceiling
-still apply. The Live runner accepts --traffic-lab only with --test-db and records
-trafficLab:true in result.json. Generator requires that flag plus matching active
-session IDs and database dacn2_test in both report and snapshot. Its own scheduler
-limits dispatch to20actions/s,4clients and300seconds. No arbitrary target URL input.
+## Traffic relay
 
-Latest additive field ua_family is chromium/firefox/safari/unknown. Request event
-now has23fields. has_grease checks numeric cipher/extension/version/group/signature
-GREASE. Reference profile and optional Markov versions/kind are captured in the
-dataset manifest; see current FEATURE_SPEC for coverage and acceptance evidence.
+`127.0.0.1:18447`, header `X-DACN2-Relay: 1`, JSON. Errors: `{error}` with 400, 403, 404, 409 or 413.
 
-gateway_request schema_version1 adds upstream_headers_ms (nullable nonnegative
-RoundTrip-to-headers milliseconds), query_group (none/present) and is_static
-(suffix-based boolean). Existing field semantics remain. gateway_tls adds has_grease,
-currently scoped to ClientHello cipher suites and extensions. Consumers tolerate
-additive fields. CSV schema traffic-window.v1 has 12 ordered feature columns,
-session/window keys, optional label, duration status, missing_reasons, coverage,
-and a session-local events.jsonl reference. Missing numeric cells are empty.
-This is a pilot contract; compatibility and capture gaps are in FEATURE_SPEC.
+| Call | Purpose |
+|---|---|
+| `GET /session` | Lab token, course IDs, certificate, SPKI and clock (`now`) |
+| `GET /status?run=ID` | Heartbeat, stop request, last controller decision |
+| `POST /run` `{id, args}` | Reserve the lab; `args` are `generate-traffic.cjs` arguments |
+| `POST /calibrate` `{id, clients, engines}` | Register client stacks before the scenario |
+| `POST /finish` `{id, state, started_at, ended_at, records, counts}` | Store evidence, return the score |
+| `CONNECT 127.0.0.1:18444` + `X-DACN2-Source` | Byte tunnel from one of the run's addresses |
 
-# Firewall policy API — 2026-12-13
+## Firewall policy API
 
 Off unless `DACN2_POLICY_TOKEN` (≥32 characters) is set. Listens on `DACN2_POLICY_ADDR`, loopback only, default
 `127.0.0.1:18446`. Every call needs `Authorization: Bearer <token>`.
