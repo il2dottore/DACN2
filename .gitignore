@@ -34,3 +34,7 @@ __pycache__/
 /.local-backups/
 /.local-backups.rar
 .ssh-credentials
+# Local only: tool settings, old model archive, screenshots
+.claude/
+dacn2-xgboost3.zip
+/{*}.png
