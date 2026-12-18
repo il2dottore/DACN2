@@ -1,0 +1,13 @@
+feature,gain_percent
+r_ip,24.0
+client_min_repeat_route,19.14
+client_min_rest,12.12
+client_max_pause_fraction,10.76
+client_max_unique_query_per_request,10.0
+client_max_repeat_route,7.51
+client_min_gap_cv,5.41
+l_markov,4.12
+h_query,3.1
+t_up,2.34
+r_no_grease,0.93
+client_min_unique_query_per_query,0.57

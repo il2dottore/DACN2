@@ -20,17 +20,15 @@ scripts/defense-lab.sh demo     # terminal khác: demo đủ 4 kịch bản, kho
 Cần chạy lại `up` sau mỗi lần khởi động lại máy ảo, vì PostgreSQL không tự bật.
 Khi chưa có phiên demo, `status` báo `dacn2-controller down` và Grafana hiện "Đã dừng": đó là bình thường.
 
-Nếu trình duyệt nằm trên máy khác, mở tunnel từ máy đó rồi vào cùng địa chỉ:
-
-```bash
-ssh -L 3300:127.0.0.1:3300 -L 5173:127.0.0.1:5173 USER@ĐỊA_CHỈ_MÁY_ẢO
-```
+Từ máy khác trong mạng lab thì mở thẳng bằng IP, không cần tunnel:
 
 | Địa chỉ | Nội dung | Có khi nào |
 |---|---|---|
-| http://127.0.0.1:3300 | Grafana, xem không cần đăng nhập | đang chạy `monitoring.sh open` hoặc `defense-lab.sh host` |
-| http://127.0.0.1:5173/dashboard | Dashboard của dự án | đang có phiên (`demo`, `start`, `host`) |
-| http://127.0.0.1:9090 | Prometheus | đang chạy `monitoring.sh open` |
+| http://192.168.145.20:7070 | Giao diện phát traffic (dacn2-client) | đang mở `start.cmd` |
+| http://192.168.145.10:3300 | Grafana, xem không cần đăng nhập | sau `start-target.sh` |
+| http://192.168.145.10:5173/dashboard | Dashboard, chỉ xem | đang mở `start.cmd` |
+
+Ai cùng mạng 192.168.145.0/24 cũng mở được ba địa chỉ này, gồm cả nút phát traffic.
 
 ## 2. Kịch bản demo chính
 
@@ -98,36 +96,48 @@ Chỉ bật tuỳ chọn này khi demo tấn công phân tán; nó chưa đượ
 
 ## 4. Demo từ Windows bằng giao diện
 
-Cần Node.js 22 trở lên, Google Chrome và OpenSSH (có sẵn trên Windows 10/11).
+Windows chỉ hiển thị giao diện. App và toàn bộ traffic chạy trên `dacn2-client` (192.168.145.20), cùng mạng VMware NAT
+192.168.145.0/24 với máy lab (192.168.145.10). Mỗi client bot/người bind một **IP alias thật** trong dải 192.168.145.28–127,
+Gateway nghe thêm ở 192.168.145.10:18444 nên firewall, AI và Grafana thấy IP thật.
 
-1. Trong máy ảo: `scripts/defense-lab.sh up`, rồi `traffic-app/pack.sh` để tạo `traffic-app/dist/DACN2-Traffic.zip`.
-2. Chép file zip sang Windows và giải nén.
-3. Nếu địa chỉ máy ảo khác mặc định trong `start.cmd`, mở Command Prompt tại thư mục `traffic-app` và chạy
-   `set DACN2_VM=USER@ĐỊA_CHỈ_MÁY_ẢO` trước, rồi gọi `start.cmd` trong cùng cửa sổ. Nếu không thì nhấp đúp `start.cmd`.
-4. Nhập mật khẩu máy ảo ở cửa sổ "DACN2 - may lab", chờ khoảng 30 giây đến khi ứng dụng báo "Đã nối máy lab".
-5. Chọn kịch bản và bấm **Chạy**. Liên kết Grafana và Dashboard có ngay trong ứng dụng.
+Windows chỉ cần OpenSSH và trình duyệt (có sẵn trên Windows 10/11), và phải ping được 192.168.145.20.
 
-Để tắt, bấm Ctrl+C ở cửa sổ "DACN2 - may lab" rồi đóng cửa sổ còn lại.
-`start.cmd` tự mở phiên trong máy ảo, nên không chạy `demo` hay `start` cùng lúc. Giao diện luôn dùng 3–4 IP.
-Nên chạy thử trước buổi demo.
+### Cài một lần
 
-## 4b. Demo từ máy dacn2-client (IP thật trên mạng NAT)
+Chép `traffic-app/dist/start.cmd` (tạo bằng `traffic-app/pack.sh`) sang Windows. Để không phải gõ mật khẩu khi demo, mở
+Command Prompt và chạy:
 
-`dacn2-client` (192.168.145.20) cùng mạng VMware NAT 192.168.145.0/24 với máy lab (192.168.145.10). Mỗi client bot/người bind một **IP alias thật**
-trong dải 192.168.145.28–127 (100 địa chỉ, mỗi seed bắt đầu ở chỗ khác), Gateway nghe thêm ở 192.168.145.10:18444 nên firewall, AI và Grafana thấy IP thật
-thay vì 127.0.x.y. Kênh điều khiển và chấm điểm vẫn đi qua relay và SSH tunnel như mục 4.
+```bat
+ssh-keygen -t ed25519
+type "%USERPROFILE%\.ssh\id_ed25519.pub" | ssh dacn2-client@192.168.145.20 "mkdir -p .ssh && cat >> .ssh/authorized_keys"
+```
 
-Trên dacn2-client (cần đăng nhập SSH bằng khóa tới máy lab, `ssh-copy-id dacn2-target@192.168.145.10`):
+Lệnh đầu cứ Enter qua các câu hỏi (bỏ qua nếu đã có khóa), lệnh sau hỏi mật khẩu `dacn2-client` một lần.
+
+### Mỗi buổi demo
+
+| Máy | Việc làm sau khi bật |
+|---|---|
+| `dacn2-target` | `~/DACN2/start-target.sh` |
+| `dacn2-client` | `~/DACN2-Traffic/start-client.sh` (hỏi mật khẩu sudo để thêm IP alias) |
+| Windows | Nhấp đúp `start.cmd`, đợi trình duyệt mở http://192.168.145.20:7070, chọn kịch bản và bấm **Chạy** |
+
+Chạy theo đúng thứ tự trên. Grafana và Dashboard nằm trên `dacn2-target`, liên kết có trong app. Tắt: Ctrl+C trong cửa sổ `start.cmd`.
+Một phiên lab kéo dài khoảng 1 giờ, nên mở `start.cmd` ngay trước khi trình bày; hết giờ thì đóng rồi mở lại.
+Địa chỉ khác mặc định: chạy `set DACN2_CLIENT=user@địa-chỉ` trước khi gọi `start.cmd`.
+Không chạy `demo` hay `start` trong máy lab cùng lúc. Giao diện luôn dùng 3–4 IP. Nên chạy thử trước buổi demo.
+
+## 4b. Cài và chạy trực tiếp trên dacn2-client
+
+Cần Node.js 22+, Google Chrome và đăng nhập SSH bằng khóa tới máy lab. Giải nén `DACN2-Traffic.zip` vào thư mục nhà.
 
 ```bash
 cd ~/DACN2-Traffic/traffic-app
-./start-lan.sh                                         # thêm alias IP, mở phiên lab, GUI tại http://127.0.0.1:7070
-./start-lan.sh cli all --seconds=60 --seed=11          # hoặc chạy không GUI
+./start-lan.sh                                  # thêm alias IP, mở phiên lab, GUI tại http://192.168.145.20:7070
+./start-lan.sh cli all --seconds=60 --seed=11   # hoặc chạy không GUI
 ```
 
-GUI từ Windows: `ssh -L 7070:127.0.0.1:7070 dacn2-client@192.168.145.20`, rồi mở http://127.0.0.1:7070. Ctrl+C trong `start-lan.sh` đóng phiên lab.
-Cập nhật bản mới: `traffic-app/pack.sh` ở máy lab, chép `dist/DACN2-Traffic.zip` sang dacn2-client và giải nén. Gỡ alias: `sudo scripts/lan-aliases.sh down`.
-Mặc định 3–4 IP mỗi kịch bản, đúng điều kiện model đã học; các seed khác nhau cho IP khác nhau. Phân tán nhiều IP là giới hạn của hệ thống (mục 3).
+Gỡ alias: `sudo ~/DACN2-Traffic/scripts/lan-aliases.sh down`.
 
 ## 5. Tự phát từng kịch bản
 

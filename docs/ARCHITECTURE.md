@@ -47,6 +47,9 @@ Capture khi bật tường lửa nằm trong `.local-backups/defense-tests`, kh�
 - **Máy cùng mạng lab:** phiên `--lan-ip` mở thêm một listener trên một IPv4 riêng cụ thể; mỗi client bind một IP alias thật.
 - Ranh giới tin cậy: quyền SSH vào máy lab và tiến trình local ở cả hai máy.
 
+- **Địa chỉ trong mạng lab.** Giao diện phát traffic nghe ở IP của dacn2-client (7070); Grafana (hostPort 3300) và Dashboard
+  (5173) nghe ở IP của máy lab. Dashboard qua mạng chỉ xem: không gửi token đăng ký. Ai trong 192.168.145.0/24 cũng mở được.
+
 ## Model
 
 - XGBoost, 12 feature chọn từ 30 giá trị đo; bộ này khác một phần 12 feature trong `Report.pdf`.

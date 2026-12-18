@@ -210,3 +210,12 @@ test('foreign origins, arbitrary targets, unowned courses, and missing UI header
     assert.equal(res.status, expected);
   }
 });
+
+test('a LAN dashboard accepts its own address only and never hands out the lab session token', async () => {
+  const a = createLiveAdapter({ publicHost: '192.168.145.10:5173', directConfig: { token: 'secret-token' }, fixtureIds: [1] });
+  const tags = JSON.stringify(a.plugin.transformIndexHtml());
+  assert.doesNotMatch(tags, /secret-token|dacn2-gateway/);
+  const call = async host => { const res = response(); await a.middleware({ method: 'GET', url: '/api/live/snapshot', headers: { host } }, res, () => {}); return res; };
+  assert.equal((await call('192.168.145.10:5173')).status === 403, false);
+  assert.equal((await call('127.0.0.1:5173')).status, 403);
+});

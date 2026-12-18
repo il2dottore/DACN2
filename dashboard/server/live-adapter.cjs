@@ -8,7 +8,10 @@ function createLiveAdapter({
   captureStartedAt = Date.now(),
   directConfig = null,
   database = 'dacn2_test',
+  // Set to IP:port to show the dashboard to the lab network. It is then view only.
+  publicHost = null,
 }) {
+  const uiHost = publicHost ?? '127.0.0.1:5173';
   if (!['dacn2', 'dacn2_test'].includes(database))
     throw Error('Invalid demo database');
   const text = (value, max = 8192) =>
@@ -279,8 +282,8 @@ function createLiveAdapter({
     if (!req.url?.startsWith('/api/live/')) return next();
     if (!accepting) return deny(res, 503, 'Phiên demo đang dừng.');
     if (
-      req.headers.host !== '127.0.0.1:5173' ||
-      (req.headers.origin && req.headers.origin !== 'http://127.0.0.1:5173') ||
+      req.headers.host !== uiHost ||
+      (req.headers.origin && req.headers.origin !== `http://${uiHost}`) ||
       req.headers['sec-fetch-site'] === 'cross-site'
     )
       return deny(res, 403, 'Chỉ cho phép giao diện local.');
@@ -401,7 +404,7 @@ function createLiveAdapter({
             attrs: { name: 'dacn2-live', content: '1' },
             injectTo: 'head',
           },
-          ...(directConfig
+          ...(directConfig && !publicHost
             ? [
                 {
                   tag: 'meta',

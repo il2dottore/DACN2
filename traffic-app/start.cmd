@@ -1,23 +1,31 @@
 @echo off
+rem Windows only shows the GUI. The app and all traffic run on dacn2-client; this window is the SSH link to it.
+rem Override the address with: set DACN2_CLIENT=user@address
 setlocal
-cd /d "%~dp0"
-rem Address of the lab VM. Override with: set DACN2_VM=user@address
-if "%DACN2_VM%"=="" set "DACN2_VM=dacn2-target@100.109.115.56"
+if "%~1"=="open" goto open
+if "%DACN2_CLIENT%"=="" set "DACN2_CLIENT=dacn2-client@192.168.145.20"
 
-where node >nul 2>nul
+where ssh >nul 2>nul
 if errorlevel 1 (
-  echo Chua co Node.js 22 tro len. Cai bang lenh: winget install OpenJS.NodeJS.LTS
-  pause
-  exit /b 1
-)
-if not exist "node_modules\playwright-core\package.json" call npm ci --no-audit --no-fund
-if not exist "node_modules\playwright-core\package.json" (
-  echo Khong cai duoc playwright-core.
+  echo Chua co OpenSSH Client. Bat trong Settings, muc Optional features.
   pause
   exit /b 1
 )
 
-rem This window holds the SSH tunnel and the lab session: type the VM password there, Ctrl+C there ends the session.
-start "DACN2 - may lab" cmd /k ssh -t -o ServerAliveInterval=15 -L 18447:127.0.0.1:18447 -L 5173:127.0.0.1:5173 -L 3300:127.0.0.1:3300 %DACN2_VM% bash DACN2/scripts/defense-lab.sh host
-node server.cjs
+echo Dang noi %DACN2_CLIENT%. Neu duoc hoi mat khau thi nhap mat khau may do.
+for /f "tokens=2 delims=@" %%h in ("%DACN2_CLIENT%") do set "CLIENT_IP=%%h"
+echo Trinh duyet tu mo http://%CLIENT_IP%:7070 khi san sang. Ctrl+C o cua so nay de ket thuc phien lab.
+start "" /min cmd /c ""%~f0" open"
+ssh -t -o ServerAliveInterval=15 %DACN2_CLIENT% bash DACN2-Traffic/traffic-app/start-lan.sh
 pause
+exit /b
+
+:open
+rem Waits up to 5 minutes for the GUI to answer on the client.
+for /l %%i in (1,1,150) do (
+  curl -fs -o nul http://%CLIENT_IP%:7070/ && goto show
+  ping -n 3 127.0.0.1 >nul
+)
+exit /b 1
+:show
+start "" http://%CLIENT_IP%:7070

@@ -276,6 +276,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
   fs.mkdirSync(out, { recursive: true });
   try {
     for (const p of [5173, 13001, 18444]) await portFree(p);
+    if (lanIp) await portFree(5173, lanIp);
     if (k8sMode) {
       await portFree(18446);
       await portFree(METRICS_PORT, METRICS_HOST);
@@ -443,6 +444,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
       requestGateway,
       directConfig: { token: browserToken },
       database,
+      publicHost: lanIp && `${lanIp}:5173`,
     });
     const k8s = k8sMode ? prepareK8s() : null;
     const policyToken = randomBytes(32).toString('hex');
@@ -513,6 +515,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
       root: path.join(root, 'dashboard'),
       configFile: path.join(root, 'dashboard/vite.config.ts'),
       plugins: [adapter.plugin],
+      ...(lanIp ? { server: { host: lanIp } } : {}),
     });
     await server.listen();
     ensureRunning();
@@ -530,7 +533,7 @@ for (const stream of [process.stdout, process.stderr]) stream.on('error', () => 
       log(`Relay cho traffic-app: 127.0.0.1:${RELAY_PORT} (máy khác kết nối qua SSH tunnel).`);
     }
     log('DEMO TRỰC TIẾP: http://127.0.0.1:5173/demo');
-    log('Dashboard: http://127.0.0.1:5173/dashboard');
+    log(`Dashboard: http://${lanIp ?? '127.0.0.1'}:5173/dashboard`);
     log(
       `Chrome → HTTPS Gateway18444 → ${k8sMode ? 'K3s dacn2-app/backend' : 'NestJS13001'} → ${database}. ${testMode ? 'QA: dừng sẽ dọn fixture.' : 'Đăng ký được lưu lâu dài; dừng không xoá dữ liệu.'}`,
     );

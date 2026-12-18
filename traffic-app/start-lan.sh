@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the lab session on the lab VM and the traffic GUI on this LAN client (dacn2-client).
 # Source IPs are real aliases 192.168.145.28-127 on this machine's NIC; the Gateway listens on the VM's LAN address.
-#   ./start-lan.sh            GUI at http://127.0.0.1:7070 (from Windows: ssh -L 7070:127.0.0.1:7070 USER@this-machine)
+#   ./start-lan.sh            GUI at http://THIS_MACHINE_LAB_IP:7070, opened from the Windows browser
 #   ./start-lan.sh cli all --seconds=60 --seed=11      headless: see cli.cjs
 # Ctrl+C ends the run and the lab session (backend back to 1 Pod). Needs key login to the VM: ssh-copy-id.
 set -euo pipefail
@@ -15,7 +15,7 @@ aliases="$(dirname "$PWD")/scripts/lan-aliases.sh"
 
 # The pipe from sleep keeps the SSH pty open; killing ssh hangs the remote session up, which cleans it.
 sleep infinity | ssh -tt -o ServerAliveInterval=15 -o ExitOnForwardFailure=yes \
-  -L 18447:127.0.0.1:18447 -L 5173:127.0.0.1:5173 -L 3300:127.0.0.1:3300 "$VM" \
+  -L 18447:127.0.0.1:18447 "$VM" \
   bash DACN2/scripts/defense-lab.sh host "--lan-ip=$LAN_IP" > /tmp/dacn2-lab-session.log 2>&1 &
 lab=$!
 trap 'kill $lab 2>/dev/null; pkill -P $$ sleep 2>/dev/null || true; wait 2>/dev/null || true' EXIT
@@ -26,4 +26,7 @@ for _ in $(seq 120); do
   echo -n .; sleep 2
 done
 echo " xong"
-if [ "${1:-}" = cli ]; then shift; node cli.cjs "$@"; else node server.cjs --no-open; fi
+if [ "${1:-}" = cli ]; then shift; node cli.cjs "$@"; else
+  own="$(ip -4 route get "$LAN_IP" | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')"
+  node server.cjs --no-open "--host=$own" "--lab=$LAN_IP"
+fi

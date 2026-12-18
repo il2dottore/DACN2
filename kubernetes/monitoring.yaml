@@ -1,7 +1,7 @@
 # Prometheus + Grafana for the DACN2 K3s lab. Apply with scripts/monitoring.sh up
 # (it also creates the ConfigMaps from monitoring/ and a random Grafana admin Secret).
-# Both Services are ClusterIP only; open Grafana with `scripts/monitoring.sh open`
-# (kubectl port-forward on 127.0.0.1). Images are the ones already cached on this node.
+# Both Services are ClusterIP; Grafana is also on the lab address 192.168.145.10:3300 (hostPort).
+# Images are the ones already cached on this node.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -87,6 +87,7 @@ kind: Deployment
 metadata: {name: grafana, namespace: dacn2-monitoring}
 spec:
   replicas: 1
+  strategy: {type: Recreate} # the old Pod must free the host port first
   selector: {matchLabels: {app: grafana}}
   template:
     metadata: {labels: {app: grafana}}
@@ -109,7 +110,8 @@ spec:
             - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
             - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
             - {name: GF_NEWS_NEWS_FEED_ENABLED, value: "false"}
-          ports: [{name: http, containerPort: 3000}]
+          # Viewers on the lab network open http://192.168.145.10:3300; no other interface listens.
+          ports: [{name: http, containerPort: 3000, hostIP: 192.168.145.10, hostPort: 3300}]
           readinessProbe: {httpGet: {path: /api/health, port: 3000}, initialDelaySeconds: 5, periodSeconds: 5}
           resources:
             requests: {cpu: 50m, memory: 128Mi}

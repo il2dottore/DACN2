@@ -54,3 +54,17 @@ test('other sites cannot drive the app', async t => {
   assert.equal(status, 403);
   assert.equal(app.busy(), false);
 });
+
+test('serves on its LAN address with links to the lab VM, and still refuses other host names', async t => {
+  const app = createApp({ run: () => assert.fail('must not run'), relay, host: '127.0.0.2', lab: '192.168.145.10' });
+  app.server.listen(0, '127.0.0.2');
+  await once(app.server, 'listening');
+  t.after(() => app.server.close());
+  const { port } = app.server.address();
+  const page = await (await fetch(`http://127.0.0.2:${port}/`)).text();
+  assert.match(page, /http:\/\/192\.168\.145\.10:3300/);
+  assert.match(page, /http:\/\/192\.168\.145\.10:5173\/dashboard/);
+  assert.doesNotMatch(page, /127\.0\.0\.1:(3300|5173)/);
+  const status = await new Promise(resolve => http.get({ host: '127.0.0.2', port, path: '/', headers: { Host: 'evil.example' } }, r => { r.resume(); resolve(r.statusCode); }));
+  assert.equal(status, 403);
+});

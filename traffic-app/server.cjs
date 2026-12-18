@@ -26,7 +26,7 @@ function plan({ scenario, seconds, seed, profile }) {
   });
 }
 
-function createApp({ run = runScenario, relay = RELAY, now = Date.now } = {}) {
+function createApp({ run = runScenario, relay = RELAY, now = Date.now, host = '127.0.0.1', lab = '127.0.0.1' } = {}) {
   const state = { lab: { connected: false }, running: null, queue: [], results: [], notice: null };
   const used = new Map(); // address -> when its last run ended
   let abort = null, worker = null, pool = null; // pool: lab LAN addresses, once a run has shown them
@@ -86,8 +86,9 @@ function createApp({ run = runScenario, relay = RELAY, now = Date.now } = {}) {
       res.end(value);
     };
     // Only this page may drive the app: no DNS rebinding, no form posts from other sites.
-    if (!/^127\.0\.0\.1:\d+$/.test(req.headers.host ?? '')) return reply(403, 'text/plain', 'Refused');
-    if (req.method === 'GET' && req.url === '/') return reply(200, 'text/html; charset=utf-8', fs.readFileSync(path.join(__dirname, 'ui/index.html')));
+    if ((req.headers.host ?? '').replace(/:\d+$/, '') !== host) return reply(403, 'text/plain', 'Refused');
+    if (req.method === 'GET' && req.url === '/') return reply(200, 'text/html; charset=utf-8', fs.readFileSync(path.join(__dirname, 'ui/index.html'), 'utf8')
+      .replace(/127\.0\.0\.1(?=:(3300|5173))/g, lab));
     const route = routes[`${req.method} ${req.url}`];
     if (!route) return reply(404, 'text/plain', 'Not found');
     if (req.method === 'POST' && req.headers['x-dacn2-app'] !== '1') return reply(403, 'text/plain', 'Refused');
@@ -109,13 +110,16 @@ function openWindow(url) {
 }
 
 if (require.main === module) {
-  const app = createApp();
+  // --host: this machine's lab address, so the Windows browser opens the GUI by IP. --lab: where Grafana and Dashboard are.
+  const flag = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const host = flag('host') ?? '127.0.0.1';
+  const app = createApp({ host, lab: flag('lab') });
   app.server.on('error', error => {
     console.error(error.code === 'EADDRINUSE' ? `Cong ${PORT} dang dung: ung dung co the da mo san.` : error.message);
     process.exit(1);
   });
-  app.server.listen(PORT, '127.0.0.1', () => {
-    const url = `http://127.0.0.1:${PORT}`;
+  app.server.listen(PORT, host, () => {
+    const url = `http://${host}:${PORT}`;
     console.log(`DACN2 Traffic: ${url}  (Ctrl+C de thoat)`);
     if (!process.argv.includes('--no-open')) openWindow(url);
   });

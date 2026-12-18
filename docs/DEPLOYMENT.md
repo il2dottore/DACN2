@@ -12,10 +12,10 @@ Cần K3s với `kubectl`, Docker, `.env.team`, Go, Node, Chrome và `~/.dacn2-m
 | "Bộ điều khiển đã dừng" | Luật tự hết hạn trong 60 giây; đọc `controller.log`, rồi dừng và mở lại phiên |
 | Phiên chết, còn nhiều Pod | `kubectl -n dacn2-app scale deployment/backend --replicas=1` |
 | Pod bị Evicted | Ổ đĩa gần đầy; giải phóng rồi chạy `up` |
-| traffic-app: "Chưa nối máy lab" | Xem cửa sổ "DACN2 - may lab": sai mật khẩu, lab chưa `up`, hoặc đã có phiên |
+| traffic-app: "Chưa nối máy lab" | Xem cửa sổ `start.cmd`: sai mật khẩu, lab chưa `up`, hoặc đã có phiên |
 
 Dừng khẩn cấp: `node scripts/generate-traffic.cjs stop`, rồi `scripts/defense-lab.sh stop`. Prometheus giữ 15 ngày hoặc 1,5 GB.
-Grafana và Prometheus chỉ là ClusterIP; nguồn dashboard là `monitoring/make-dashboard.py`. Secret `backend-db` lấy từ
+Prometheus chỉ là ClusterIP, Grafana mở thêm ở `192.168.145.10:3300` bằng hostPort; nguồn dashboard là `monitoring/make-dashboard.py`. Secret `backend-db` lấy từ
 `.env.team`; mật khẩu admin Grafana là ngẫu nhiên, giữ trong cluster.
 
 ### Quyền đọc certificate
